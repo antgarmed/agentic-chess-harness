@@ -16,6 +16,7 @@ picks the moves.
 bun install
 bun run start       # run the CLI
 bun test            # tests
+bun fmt             # format every file (`bun fmt --check` only reports)
 bun run typecheck   # strict type check with `bun check`
 bun run build       # AOT-compiled executable in dist/
 ```
