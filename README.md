@@ -37,6 +37,15 @@ bun run spike:tui:build    # build dist/spike-aot and dist/spike-jit
 Run either executable in a terminal, type a move such as `e4`, press Enter, and press Esc to quit.
 With `--check` it runs headless and prints `ok`.
 
+## Security
+
+CI scans dependencies and files with [Trivy](https://trivy.dev) on every pull request, on `main` and
+once a week, and fails on high or critical findings. To run the same scan locally:
+
+```sh
+trivy fs --scanners vuln,secret --severity HIGH,CRITICAL --include-dev-deps --exit-code 1 .
+```
+
 ## Contributing
 
 Code, documentation, commit messages and pull requests are written in English.
