@@ -1,5 +1,9 @@
 [install]
 exact = true
 
+[lint]
+# Also run the rules that need types, such as no-floating-promises.
+typeAware = true
+
 [fmt]
 printWidth = 100

@@ -26,6 +26,7 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun fmt --check
+      - run: bun lint --max-warnings 0
       - run: bun run typecheck
       - run: bun test
       - run: bun run build
