@@ -13,7 +13,9 @@ function mount(renderer: CliRenderer): void {
   let input = "";
   let message = "Type a move in SAN (e4, Nf3) and press Enter. Esc quits.";
 
-  const view = new TextRenderable(renderer, { id: "view", content: "" });
+  // `renderer.root.ctx` is the renderer itself, already typed as `RenderContext`. Passing `renderer`
+  // fails under `exactOptionalPropertyTypes` because of a mismatch in OpenTUI 0.9.19 typings.
+  const view = new TextRenderable(renderer.root.ctx, { id: "view", content: "" });
   renderer.root.add(view);
 
   const draw = (): void => {
