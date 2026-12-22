@@ -1,0 +1,36 @@
+name: Session links
+
+# AI coding tools can append a link to their private session to commits and pull requests.
+# `.claude/settings.json` asks Claude Code not to, and this check catches what still gets through.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: session-links-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  session-links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Look for session links in the title, description and commit messages
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          text="$RUNNER_TEMP/pr-text"
+          printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" > "$text"
+          git log --format=%B "$BASE_SHA..$HEAD_SHA" >> "$text"
+          if grep -nE 'claude\.ai/code/((session|cse)_|project/)[A-Za-z0-9]' "$text"; then
+            echo "::error::Remove the session links listed above from the pull request or its commits."
+            exit 1
+          fi
