@@ -1,0 +1,27 @@
+name: PR title
+
+# Pull requests are squash merged, so the title becomes the commit message on main.
+# This is a separate workflow so that editing a title does not rebuild the whole matrix.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-title-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: printf '%s\n' "$PR_TITLE" | bunx commitlint --verbose
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}

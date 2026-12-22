@@ -37,8 +37,11 @@ With `--check` it runs headless and prints `ok`.
 
 ## Contributing
 
-Code, documentation, commit messages and pull requests are written in English. Commits follow
-[Conventional Commits](https://www.conventionalcommits.org), which CI checks on every pull request.
+Code, documentation, commit messages and pull requests are written in English.
+
+Pull requests are squash merged, so the pull request title becomes the commit on `main`. The title
+must follow [Conventional Commits](https://www.conventionalcommits.org), and CI checks it. Keep each
+pull request small and about one thing.
 
 ## License
 
