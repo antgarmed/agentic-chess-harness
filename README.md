@@ -50,6 +50,13 @@ trivy fs --scanners vuln,secret --severity HIGH,CRITICAL --include-dev-deps --ex
 
 Code, documentation, commit messages and pull requests are written in English.
 
+Everything exported, and its public methods and properties, has a [TSDoc](https://tsdoc.org) comment.
+`bun lint` fails when one is missing on a declaration or method. It can't check properties, so
+review those by hand.
+Write what the signature cannot say: the contract, the invariants, what throws, how cancellation
+behaves and why something is not done the obvious way. Don't repeat types or names, so no
+`{type}` annotations.
+
 Pull requests are squash merged, so the pull request title becomes the commit on `main`. The title
 must follow [Conventional Commits](https://www.conventionalcommits.org), and CI checks it. Keep each
 pull request small and about one thing.
