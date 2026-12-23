@@ -28,7 +28,7 @@ export function moveLine(color: Color, move: PlayedMove, ply: number): string {
 }
 
 /** One line of the transcript for a rejected attempt. */
-export function rejectionLine(color: Color, rejection: Rejected): string {
+export function rejectionLine(color: Color, rejection: Rejected, input?: string): string {
   const left =
     rejection.attemptsLeft === undefined
       ? ""
@@ -36,7 +36,11 @@ export function rejectionLine(color: Color, rejection: Rejected): string {
   // `no_move` also covers calls that could not be read.
   const reason =
     rejection.reason === "no_move" ? "no readable move" : rejection.reason.replaceAll("_", " ");
-  return `✗ ${SIDE[color]}: ${reason}${left}`;
+  // The model wrote it: keep it to one short line.
+  const text = input?.replace(/\s+/g, " ").trim();
+  const sent =
+    text === undefined ? "" : `"${text.length > 60 ? `${text.slice(0, 60)}…` : text}", `;
+  return `✗ ${SIDE[color]}: ${sent}${reason}${left}`;
 }
 
 /** What to tell the user when the move they typed is refused. */

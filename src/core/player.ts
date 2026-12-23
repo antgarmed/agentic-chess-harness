@@ -10,8 +10,8 @@ export interface Turn {
   readonly over: boolean;
   /** Submits a move. Only one can be accepted; later calls return `turn_over`. */
   play(move: string): MoveResult;
-  /** Reports a reply without a move. */
-  miss(): MoveResult;
+  /** Reports a reply without a move. `input` is what was sent instead, if anything, to show it. */
+  miss(input?: string): MoveResult;
   /** Shown to the user. Never changes the game. */
   comment(text: string): void;
 }

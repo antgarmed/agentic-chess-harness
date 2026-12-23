@@ -66,7 +66,7 @@ function run(call: ToolCall, turn: Turn): Message {
   if (move !== undefined) {
     result = turn.play(move);
   } else {
-    const missed = turn.miss();
+    const missed = turn.miss(`${call.name} ${call.arguments}`);
     result =
       missed.status === "rejected" && missed.reason === "no_move"
         ? { ...missed, reason: call.name === PLAY_MOVE.name ? "bad_arguments" : "unknown_tool" }

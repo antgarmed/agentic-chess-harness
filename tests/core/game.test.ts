@@ -58,6 +58,14 @@ describe("moves", () => {
     "Nf3#",
     "Nf3.",
     " Nf3!? ",
+    "1.Nf3",
+    "6...Nf3",
+    "1. ... Nf3",
+    "…Nf3",
+    "Ng1 f3",
+    "g1 f3",
+    "♘f3",
+    "♞f3",
   ])("reads %p as the knight move", (move) => {
     expect(createGame().submitMove(move)).toEqual({ status: "accepted", san: "Nf3", uci: "g1f3" });
   });
