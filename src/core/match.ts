@@ -21,7 +21,13 @@ export type MatchEvent =
   /** A move was accepted. */
   | { type: "move"; color: Color; move: PlayedMove }
   /** A side used up one of its attempts, or submitted while it has no limit. */
-  | { type: "rejected"; color: Color; rejection: Rejected }
+  | {
+      type: "rejected";
+      color: Color;
+      rejection: Rejected;
+      /** What the player submitted, as it wrote it. Absent for a reply without a move. */
+      input?: string;
+    }
   /** A player reported what it is doing, even if it is the same as before. */
   | { type: "activity"; color: Color; activity: Activity }
   /** A player said something to the user. */
@@ -99,7 +105,7 @@ export function createMatch(
     let moved = false;
     let closed = false;
 
-    function attempt(submit: () => MoveResult): MoveResult {
+    function attempt(submit: () => MoveResult, input?: string): MoveResult {
       if (current.expired || moved) {
         closed = true;
         return { status: "rejected", reason: "turn_over" };
@@ -109,7 +115,7 @@ export function createMatch(
         moved = true;
         emit({ type: "move", color, move: { san: result.san, uci: result.uci } });
       } else if (result.reason !== "turn_over") {
-        emit({ type: "rejected", color, rejection: result });
+        emit({ type: "rejected", color, rejection: result, ...(input !== undefined && { input }) });
       }
       emit({ type: "update" });
       return result;
@@ -129,8 +135,8 @@ export function createMatch(
         get over() {
           return current.expired || closed || game.snapshot().status === "finished";
         },
-        play: (move) => attempt(() => game.submitMove(move)),
-        miss: () => attempt(() => game.miss()),
+        play: (move) => attempt(() => game.submitMove(move), move),
+        miss: (input) => attempt(() => game.miss(), input),
         report(activity) {
           if (current.expired) return;
           current.activity = activity;

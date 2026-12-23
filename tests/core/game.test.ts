@@ -37,6 +37,9 @@ describe("moves", () => {
     "N2f3",
     "Bg1f3",
     "bf3",
+    "Ng f3",
+    "Nf3 (develop)",
+    "1 Nf3",
   ])("rejects %p without changing the position", (move) => {
     const game = createGame();
     const { fen } = game.snapshot();
@@ -58,6 +61,16 @@ describe("moves", () => {
     "Nf3#",
     "Nf3.",
     " Nf3!? ",
+    "1.Nf3",
+    "6...Nf3",
+    "1. ... Nf3",
+    "1. …Nf3",
+    "1… ...Nf3",
+    "…Nf3",
+    "Ng1 f3",
+    "g1 f3",
+    "♘f3",
+    "♞f3",
   ])("reads %p as the knight move", (move) => {
     expect(createGame().submitMove(move)).toEqual({ status: "accepted", san: "Nf3", uci: "g1f3" });
   });

@@ -8,6 +8,8 @@ export interface LlmPlayerOptions {
   provider: ModelProvider;
   /** Model identifier, as the provider names it. */
   model: string;
+  /** Whether a rejection repeats the refused move and draws the board. On by default. */
+  detailedRejections?: boolean;
 }
 
 /**
@@ -15,7 +17,8 @@ export interface LlmPlayerOptions {
  * each game. The side it plays needs an illegal attempt limit, or a model that never moves would
  * be asked forever.
  */
-export function createLlmPlayer({ provider, model }: LlmPlayerOptions): Player {
+export function createLlmPlayer(options: LlmPlayerOptions): Player {
+  const { provider, model, detailedRejections = true } = options;
   const messages: Message[] = [];
   /** History length of the last announced turn, so that a retry does not announce it again. */
   let announced: number | undefined;
@@ -46,7 +49,7 @@ export function createLlmPlayer({ provider, model }: LlmPlayerOptions): Player {
             toolCalls: reply.toolCalls,
             ...(reply.providerData !== undefined && { providerData: reply.providerData }),
           },
-          ...reply.toolCalls.map((call) => run(call, turn)),
+          ...reply.toolCalls.map((call) => run(call, turn, detailedRejections)),
         );
 
         if (reply.toolCalls.length === 0) {
@@ -55,7 +58,10 @@ export function createLlmPlayer({ provider, model }: LlmPlayerOptions): Player {
           const missed = turn.miss();
           if (turn.over) return;
           const left = missed.status === "rejected" ? missed.attemptsLeft : undefined;
-          messages.push({ role: "user", content: noticeMessage(turn.snapshot, left) });
+          messages.push({
+            role: "user",
+            content: noticeMessage(turn.snapshot, left, detailedRejections),
+          });
         }
       }
     },
@@ -63,19 +69,20 @@ export function createLlmPlayer({ provider, model }: LlmPlayerOptions): Player {
 }
 
 /** Runs one call. Calls that cannot be read count as an attempt, like an illegal move. */
-function run(call: ToolCall, turn: Turn): Message {
+function run(call: ToolCall, turn: Turn, detailed: boolean): Message {
   const move = call.name === PLAY_MOVE.name ? readMove(call.arguments) : undefined;
   let result: MoveResult | { status: "rejected"; reason: string; attemptsLeft?: number };
   if (move !== undefined) {
     result = turn.play(move);
   } else {
-    const missed = turn.miss();
+    const missed = turn.miss(`${call.name} ${call.arguments}`);
     result =
       missed.status === "rejected" && missed.reason === "no_move"
         ? { ...missed, reason: call.name === PLAY_MOVE.name ? "bad_arguments" : "unknown_tool" }
         : missed;
   }
-  return { role: "tool", toolCallId: call.id, content: toolResult(result, turn.snapshot) };
+  const detail = detailed ? { ...(move !== undefined && { move }) } : undefined;
+  return { role: "tool", toolCallId: call.id, content: toolResult(result, turn.snapshot, detail) };
 }
 
 function readMove(args: string): string | undefined {

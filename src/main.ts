@@ -41,6 +41,7 @@ async function configuredOptions(): Promise<AppOptions | undefined> {
       provider,
       model: config.model,
       maxIllegalAttempts: config.maxIllegalAttempts,
+      detailedRejections: config.detailedRejections,
     }),
   };
 }

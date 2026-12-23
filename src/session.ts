@@ -10,6 +10,8 @@ export interface SessionSettings {
   model: string;
   /** Rejected attempts in one turn that make the model forfeit. The user has no limit. */
   maxIllegalAttempts: number;
+  /** Whether a rejection repeats the refused move to the model and draws the board. */
+  detailedRejections?: boolean;
 }
 
 /** Wires a new game for each call: the user as white against the model as black. */
@@ -30,7 +32,13 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
     };
     const human = createHumanPlayer();
     const game = createGame({ maxIllegalAttempts: { black: settings.maxIllegalAttempts } });
-    const black = createLlmPlayer({ provider, model: settings.model });
+    const black = createLlmPlayer({
+      provider,
+      model: settings.model,
+      ...(settings.detailedRejections !== undefined && {
+        detailedRejections: settings.detailedRejections,
+      }),
+    });
     return {
       match: createMatch(game, { white: human, black }),
       human,
