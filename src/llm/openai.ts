@@ -12,7 +12,6 @@ export interface OpenAiCompatibleOptions extends ConnectionOptions {
 
 /** A provider for any server with the OpenAI Chat Completions API. No retries. */
 export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions): ModelProvider {
-  const { reasoningEffort } = options;
   return createSdkProvider({
     ...options,
     model: (id, fetch) =>
@@ -25,9 +24,8 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
         includeUsage: true,
       })(id),
     inspector,
-    ...(reasoningEffort !== undefined && {
-      providerOptions: () => ({ openaiCompatible: { reasoningEffort } }),
-    }),
+    providerOptions: ({ reasoningEffort }) =>
+      reasoningEffort === undefined ? undefined : { openaiCompatible: { reasoningEffort } },
   });
 }
 

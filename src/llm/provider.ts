@@ -40,6 +40,11 @@ export type ReasoningRetention = "turn" | "game" | "off";
 export interface ModelRequest {
   /** Model identifier, as the provider names it. */
   model: string;
+  /**
+   * How much the model is asked to reason, such as `"low"`. Each model takes its own levels.
+   * Without it nothing is sent, and the server decides.
+   */
+  reasoningEffort?: string;
   /** The whole conversation, oldest first. Every tool call is followed by its result. */
   messages: readonly Message[];
   /**

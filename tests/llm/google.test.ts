@@ -23,14 +23,12 @@ function provider(
   options: {
     status?: number;
     preserveReasoning?: ReasoningRetention;
-    reasoningEffort?: string;
   } = {},
 ) {
   const sent: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   const made = createGoogleProvider({
     apiKey: "secret",
     timeoutMs: 1000,
-    ...(options.reasoningEffort !== undefined && { reasoningEffort: options.reasoningEffort }),
     ...(options.preserveReasoning !== undefined && {
       preserveReasoning: options.preserveReasoning,
     }),
@@ -116,8 +114,8 @@ describe("google", () => {
   });
 
   test("asks for the reasoning effort as a thinking level", async () => {
-    const { made, sent } = provider(moved, { reasoningEffort: "low" });
-    await made.complete(request, signal);
+    const { made, sent } = provider(moved);
+    await made.complete({ ...request, reasoningEffort: "low" }, signal);
     expect(sent[0]?.body["generationConfig"]).toMatchObject({
       thinkingConfig: { includeThoughts: true, thinkingLevel: "low" },
     });

@@ -28,11 +28,11 @@ export function createGoogleProvider(options: GoogleOptions): ModelProvider {
         fetch: fetch as typeof globalThis.fetch,
       })(id),
     inspector,
-    providerOptions: (id) => {
+    providerOptions: ({ model, reasoningEffort }) => {
       const thinkingConfig = {
         // Other models refuse the whole request over this option.
-        ...(THINKS.test(id) && { includeThoughts: true }),
-        ...(options.reasoningEffort !== undefined && { thinkingLevel: options.reasoningEffort }),
+        ...(THINKS.test(model) && { includeThoughts: true }),
+        ...(reasoningEffort !== undefined && { thinkingLevel: reasoningEffort }),
       };
       return Object.keys(thinkingConfig).length > 0 ? { google: { thinkingConfig } } : undefined;
     },

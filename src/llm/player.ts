@@ -8,6 +8,8 @@ export interface LlmPlayerOptions {
   provider: ModelProvider;
   /** Model identifier, as the provider names it. */
   model: string;
+  /** How much the model is asked to reason. The server decides when absent. */
+  reasoningEffort?: string;
   /** Whether a rejection repeats the refused move and draws the board. On by default. */
   detailedRejections?: boolean;
 }
@@ -18,7 +20,7 @@ export interface LlmPlayerOptions {
  * be asked forever.
  */
 export function createLlmPlayer(options: LlmPlayerOptions): Player {
-  const { provider, model, detailedRejections = true } = options;
+  const { provider, model, reasoningEffort, detailedRejections = true } = options;
   const messages: Message[] = [];
   /** History length of the last announced turn, so that a retry does not announce it again. */
   let announced: number | undefined;
@@ -40,7 +42,13 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
       while (!turn.over) {
         turn.report("waiting");
         const reply = await provider.complete(
-          { model, messages, turnStart, tools: [PLAY_MOVE] },
+          {
+            model,
+            ...(reasoningEffort !== undefined && { reasoningEffort }),
+            messages,
+            turnStart,
+            tools: [PLAY_MOVE],
+          },
           signal,
           () => turn.report("thinking"),
         );

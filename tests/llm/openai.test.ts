@@ -127,13 +127,15 @@ describe("request", () => {
     const made = createOpenAiCompatibleProvider({
       baseUrl: "http://host/v1",
       timeoutMs: 1000,
-      ...(reasoningEffort !== undefined && { reasoningEffort }),
       fetch: (_, init) => {
         body = init.body as string;
         return Promise.resolve(answer({ content: "" }));
       },
     });
-    await made.complete(request, new AbortController().signal);
+    await made.complete(
+      { ...request, ...(reasoningEffort !== undefined && { reasoningEffort }) },
+      new AbortController().signal,
+    );
     expect((JSON.parse(body) as Record<string, unknown>)["reasoning_effort"]).toBe(sentEffort);
   });
 

@@ -55,11 +55,14 @@ describe("parse", () => {
     expect(() => parseConfig(google.replace('api_key_env = "KEY"', ""))).toThrow(/api_key_env/);
   });
 
-  test("takes any effort for other servers, and only known levels for Google", () => {
-    expect(parseConfig(`${base}reasoning_effort = "max"`).provider.reasoningEffort).toBe("max");
+  test("reads the effort next to the model", () => {
+    const effort = (text: string, level: string) =>
+      parseConfig(text.replace('model = "m"', `model = "m"\nreasoning_effort = "${level}"`))
+        .reasoningEffort;
     const google = base.replace(/type = .*\nbase_url = .*/, 'type = "google"\napi_key_env = "KEY"');
-    expect(parseConfig(`${google}reasoning_effort = "low"`).provider.reasoningEffort).toBe("low");
-    expect(() => parseConfig(`${google}reasoning_effort = "max"`)).toThrow(/"minimal", "low"/);
+    expect(effort(base, "max")).toBe("max");
+    expect(effort(google, "low")).toBe("low");
+    expect(() => effort(google, "max")).toThrow(/"minimal", "low"/);
   });
 
   test.each([
@@ -76,7 +79,12 @@ describe("parse", () => {
     ["a key as the variable name", `${base}api_key_env = "sk-proj-1"`, /name of an environment/],
     ["a query in the URL", base.replace("/v1", "/v1?key=1"), /query/],
     ["a fragment in the URL", base.replace("/v1", "/v1#x"), /fragment/],
-    ["an empty effort", `${base}reasoning_effort = ""`, /non-empty string "reasoning_effort"/],
+    [
+      "an empty effort",
+      base.replace('model = "m"', 'model = "m"\nreasoning_effort = ""'),
+      /non-empty string "reasoning_effort"/,
+    ],
+    ["an effort on the provider", `${base}reasoning_effort = "low"`, /Unknown key/],
     ["an unknown retention", `${base}preserve_reasoning = "no"`, /"turn", "game" or "off"/],
     ["the old boolean retention", `${base}preserve_reasoning = true`, /"turn", "game" or "off"/],
     [

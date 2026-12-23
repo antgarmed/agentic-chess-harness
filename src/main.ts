@@ -51,6 +51,7 @@ async function configuredOptions(): Promise<AppOptions | undefined> {
     newSession: createSessionFactory({
       provider,
       model: config.model,
+      ...(config.reasoningEffort !== undefined && { reasoningEffort: config.reasoningEffort }),
       maxIllegalAttempts: config.maxIllegalAttempts,
       detailedRejections: config.detailedRejections,
       record: { directory: GAMES, version, connection },

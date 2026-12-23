@@ -57,6 +57,9 @@ Google AI Studio. Unknown keys are errors (providers you don't use are not check
 [defaults]
 provider = "local"
 model = "qwen3:8b"
+# How much the model reasons, such as "low" or "high". Each model takes its own levels; without it,
+# the server decides.
+# reasoning_effort = "high"
 
 [providers.local]
 type = "openai-compatible"
@@ -69,9 +72,6 @@ base_url = "http://localhost:11434/v1"
 # whole game, which costs more on every request) or "off". Some models need it to use tools.
 # Use "off" if the server rejects reasoning_content.
 # preserve_reasoning = "turn"
-# How much the model reasons, such as "low" or "high". Each model takes its own levels; without it,
-# the server decides.
-# reasoning_effort = "high"
 
 # Google AI Studio. Set provider = "google" above to use it.
 # [providers.google]
@@ -90,7 +90,7 @@ With `preserve_reasoning = "turn"`, the default, the reasoning goes back to the 
 lasts, refused moves included, and is left out from the next turn on. Saved games keep it in full
 with any value.
 
-`reasoning_effort` is sent as `reasoning_effort` to an `openai-compatible` server, and as the
+`reasoning_effort`, next to `model`, is sent as `reasoning_effort` to an `openai-compatible` server, and as the
 thinking level to `google`, which takes `"minimal"`, `"low"`, `"medium"`, `"high"` or `"xhigh"`.
 Models accept only some levels and the server rejects the rest: Gemma 4 takes `"minimal"` and
 `"high"`, and Gemini 2.5 takes none.
