@@ -1,0 +1,82 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
+import { version } from "../../package.json";
+import {
+  createDemoProvider,
+  createMockProvider,
+  ProviderError,
+  type ModelProvider,
+} from "../../src/llm/index.ts";
+import { createSessionFactory } from "../../src/session.ts";
+import { mountApp } from "../../src/tui/app.ts";
+
+let setup: TestRendererSetup;
+afterEach(() => setup.dispose());
+
+async function open(provider: ModelProvider) {
+  setup = await createTestRenderer({ width: 90, height: 24 });
+  mountApp(setup.renderer, {
+    title: "test",
+    newSession: createSessionFactory({ provider, model: "m", maxIllegalAttempts: 3 }),
+  });
+}
+
+async function send(text: string) {
+  await setup.mockInput.typeText(text);
+  setup.mockInput.pressEnter();
+}
+
+const shows = (text: string) => setup.waitForFrame((frame) => frame.includes(text));
+
+describe("app", () => {
+  test("plays a turn against the offline mock and starts over", async () => {
+    await open(createDemoProvider());
+    await shows("Your move");
+    await send("e4");
+    const frame = await shows("I am the offline mock");
+    expect(frame).toContain("1. White plays e4");
+    expect(frame).toContain("1... Black plays");
+
+    await send("/new");
+    await setup.waitForFrame((next) => !next.includes("plays"));
+  });
+
+  test("explains a refused move and an unknown command", async () => {
+    await open(createDemoProvider());
+    await send("e5");
+    await shows("Not a legal move: e5");
+    await send("/draw");
+    await shows("Unknown command: /draw");
+  });
+
+  test("shows the result with the figures of the model", async () => {
+    await open(
+      createMockProvider(
+        Array.from({ length: 3 }, () => ({
+          text: "no",
+          toolCalls: [],
+          usage: { inputTokens: 10, outputTokens: 1 },
+        })),
+      ),
+    );
+    await send("e4");
+    const frame = await shows("You win by illegal attempts");
+    expect(frame).toContain("Model: 3 rejected attempts, 30 tokens in, 3 out");
+  });
+
+  test("shows a technical error and resigns", async () => {
+    await open(createMockProvider([new ProviderError("network", "Cannot reach the server")]));
+    await send("e4");
+    await shows("Cannot reach the server");
+    await send("/resign");
+    await shows("You lose by resignation");
+  });
+});
+
+test("prints the package name and version", async () => {
+  setup = await createTestRenderer({ width: 10, height: 2 });
+  const cli = Bun.spawn([process.execPath, "run", "src/main.ts", "--version"], { stdout: "pipe" });
+
+  expect(await new Response(cli.stdout).text()).toBe(`agentic-chess-harness ${version}\n`);
+  expect(await cli.exited).toBe(0);
+});

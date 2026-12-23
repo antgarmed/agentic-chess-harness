@@ -5,12 +5,12 @@
     "": {
       "name": "agentic-chess-harness",
       "dependencies": {
+        "@opentui/core": "0.9.19",
         "chess.js": "1.4.0",
       },
       "devDependencies": {
         "@commitlint/cli": "21.3.0",
         "@commitlint/config-conventional": "21.3.0",
-        "@opentui/core": "0.9.19",
         "@types/bun": "1.5.0",
         "eslint-plugin-jsdoc": "65.9.2",
       },
