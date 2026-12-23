@@ -90,6 +90,24 @@ describe("app", () => {
     await shows("Your move");
   });
 
+  test("shows what the model sent when it is refused", async () => {
+    const call = (args: string) => ({
+      toolCalls: [{ id: "1", name: "play_move", arguments: args }],
+    });
+    await open(
+      createMockProvider([
+        call('{"move":"Ke2"}'),
+        call('{"san":"e5"}'),
+        call('{"move":"e5"}'),
+        { toolCalls: [] },
+      ]),
+    );
+    await send("e4");
+    const frame = await shows("Black plays e5");
+    expect(frame).toContain('✗ Black: "Ke2", illegal move, 2 attempts left');
+    expect(frame).toContain("no readable move, 1 attempt left");
+  });
+
   test("shows the result with the figures of the model", async () => {
     await open(
       createMockProvider(

@@ -37,6 +37,9 @@ describe("moves", () => {
     "N2f3",
     "Bg1f3",
     "bf3",
+    "Ng f3",
+    "Nf3 (develop)",
+    "1 Nf3",
   ])("rejects %p without changing the position", (move) => {
     const game = createGame();
     const { fen } = game.snapshot();
