@@ -120,7 +120,7 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
           write("move_played", { color: event.color, ...event.move, fen: game.fen });
         } else if (event.type === "rejected") {
           const { status: _, ...rejection } = event.rejection;
-          write("move_rejected", { color: event.color, ...rejection });
+          write("move_rejected", { color: event.color, input: event.input, ...rejection });
         } else if (event.type === "comment") {
           write("comment", { color: event.color, text: event.text });
         }

@@ -114,14 +114,29 @@ describe("game file", () => {
       v: 1,
       version: "1.2.3",
       fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-      black: { type: "llm", model: "m", provider: { name: "test" }, maxIllegalAttempts: 3 },
+      black: {
+        type: "llm",
+        model: "m",
+        provider: { name: "test" },
+        maxIllegalAttempts: 3,
+        detailedRejections: true,
+      },
     });
     expect(all[1]).toMatchObject({ color: "white", san: "e4", uci: "e2e4" });
     expect(all[3]).toMatchObject({
       toolCalls: [{ arguments: '{"move":"Ke2"}' }],
       providerData: [{ type: "reasoning", text: "hmm" }],
     });
-    expect(all[4]).toMatchObject({ color: "black", reason: "illegal_move", attemptsLeft: 2 });
+    expect(all[4]).toMatchObject({
+      color: "black",
+      input: "Ke2",
+      reason: "illegal_move",
+      attemptsLeft: 2,
+    });
+    // What the model is told on the rejection.
+    const [told] = (all[5] as { messages: { content: string }[] }).messages;
+    expect(JSON.parse(told?.content ?? "")).toMatchObject({ move: "Ke2" });
+    expect(told?.content).toContain('"board"');
 
     // Each request holds only what is new, and never an answer that has its own line.
     const requests = all.filter((line) => line["type"] === "model_request") as unknown as {

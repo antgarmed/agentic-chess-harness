@@ -38,7 +38,8 @@ the server reports them.
 Each game is saved in `~/.ach/games/`, one [JSON Lines](https://jsonlines.org) file per game,
 written as the game goes. The file starts with the first accepted move. It holds the settings (no
 credentials), every message sent to the model, its answers with the reasoning that the server
-returns, errors (for an unusable or cut off answer, only the error message), moves, rejected attempts and the result. Nothing is deleted automatically.
+returns, errors (for an unusable or cut off answer, only the error message), moves, rejected attempts
+with what was sent, and the result. Nothing is deleted automatically.
 
 Each line has a `type` and a `time`: `game_started` (with the format version, `v`), `model_request`
 (only the messages that are new), `model_response`, `model_error`, `move_played`, `move_rejected`,
@@ -74,6 +75,10 @@ base_url = "http://localhost:11434/v1"
 
 [game.rules]
 max_illegal_move_attempts_per_turn = 3
+
+[game.feedback]
+# On a rejection, draw the board for the model and repeat its move, if one could be read.
+# detailed_rejections = true
 ```
 
 The API key never goes in the file: `api_key_env` names the environment variable that has it.

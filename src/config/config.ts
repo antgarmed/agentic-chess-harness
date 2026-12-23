@@ -34,6 +34,8 @@ export interface Config {
   model: string;
   /** Rejected attempts in one turn that make the model forfeit. */
   maxIllegalAttempts: number;
+  /** Whether a rejection tells the model its move again and draws the board. */
+  detailedRejections: boolean;
 }
 
 /** The file cannot be used. The message says what to fix. */
@@ -63,6 +65,10 @@ base_url = "http://localhost:11434/v1"
 
 [game.rules]
 max_illegal_move_attempts_per_turn = 3
+
+[game.feedback]
+# On a rejection, draw the board for the model and repeat its move, if one could be read.
+# detailed_rejections = true
 `;
 
 /** `~/.ach/config.toml`. */
@@ -153,11 +159,21 @@ export function parseConfig(text: string): Config {
     preserveReasoning,
   };
 
-  const game = root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules"]);
+  const game =
+    root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules", "feedback"]);
   const rules =
     game["rules"] === undefined
       ? {}
       : table(game["rules"], "[game.rules]", ["max_illegal_move_attempts_per_turn"]);
+
+  const feedback =
+    game["feedback"] === undefined
+      ? {}
+      : table(game["feedback"], "[game.feedback]", ["detailed_rejections"]);
+  const detailedRejections = feedback["detailed_rejections"] ?? true;
+  if (typeof detailedRejections !== "boolean") {
+    throw new ConfigError('[game.feedback] "detailed_rejections" must be true or false');
+  }
 
   return {
     provider:
@@ -171,6 +187,7 @@ export function parseConfig(text: string): Config {
       "[game.rules]",
       3,
     ),
+    detailedRejections,
   };
 }
 

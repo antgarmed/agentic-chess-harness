@@ -24,12 +24,16 @@ const call = (args: string, id = "c", name = "play_move"): ModelResponse => ({
 const move = (san: string, id?: string) => call(JSON.stringify({ move: san }), id);
 
 /** A human plays white against the scripted model, up to the model's first answer. */
-async function setup(script: ScriptStep[], fen?: string) {
+async function setup(script: ScriptStep[], fen?: string, detailedRejections?: boolean) {
   const provider = createMockProvider(script);
   const human = createHumanPlayer();
   const match = createMatch(createGame({ maxIllegalAttempts: { black: 3 }, ...(fen && { fen }) }), {
     white: human,
-    black: createLlmPlayer({ provider, model: "m" }),
+    black: createLlmPlayer({
+      provider,
+      model: "m",
+      ...(detailedRejections !== undefined && { detailedRejections }),
+    }),
   });
   const events: MatchEvent[] = [];
   match.subscribe((event) => events.push(event));
@@ -79,9 +83,41 @@ describe("conversation", () => {
       status: "rejected",
       reason: "illegal_move",
       attempts_left: 2,
+      move: "e4",
       fen: expect.stringContaining(" b "),
+      board: expect.stringContaining("a b c d e f g h"),
     });
     expect(match.snapshot().game.history).toHaveLength(2);
+  });
+
+  test("says only why and where when rejection details are off", async () => {
+    const { provider } = await setup(
+      [move("e4", "1"), say("x"), move("e5", "2"), say("ok")],
+      undefined,
+      false,
+    );
+    for (const request of [1, 2]) {
+      const sent = content(provider.requests[request]?.messages.at(-1));
+      expect(sent).toHaveProperty("fen");
+      expect(sent).not.toHaveProperty("board");
+      expect(sent).not.toHaveProperty("move");
+    }
+  });
+
+  test("draws the board for a reply without a move and for an unreadable call", async () => {
+    const { provider } = await setup([say("x"), call("{"), move("e5"), say("ok")]);
+    for (const request of [1, 2]) {
+      const sent = content(provider.requests[request]?.messages.at(-1));
+      expect(sent).toHaveProperty("board");
+      expect(sent).not.toHaveProperty("move");
+    }
+  });
+
+  test("tells the model to call again, and echoes only the start of a huge move", async () => {
+    const { provider } = await setup([move("x".repeat(1000)), move("e5"), say("ok")]);
+    const first = provider.requests[0]?.messages[0] as { content: string };
+    expect(first.content).toContain("call play_move again");
+    expect(content(provider.requests[1]?.messages.at(-1))["move"]).toBe("x".repeat(40));
   });
 
   test("counts a reply without a move and sends a notice", async () => {

@@ -31,6 +31,7 @@ describe("parse", () => {
       },
       model: "qwen3:8b",
       maxIllegalAttempts: 3,
+      detailedRejections: true,
     });
   });
 
@@ -69,6 +70,11 @@ describe("parse", () => {
     ["a query in the URL", base.replace("/v1", "/v1?key=1"), /query/],
     ["a fragment in the URL", base.replace("/v1", "/v1#x"), /fragment/],
     ["a non-boolean switch", `${base}preserve_reasoning = "no"`, /true or false/],
+    [
+      "a non-boolean feedback switch",
+      `${base}[game.feedback]\ndetailed_rejections = "no"`,
+      /detailed_rejections/,
+    ],
     ["a typo", `${base}[game.rule]`, /Unknown key "rule"/],
   ])("rejects %s", (_, text, message) => {
     expect(() => parseConfig(text)).toThrow(ConfigError);
@@ -87,6 +93,11 @@ test("does not echo what may be a key", () => {
     expect(message).not.toBe("");
     expect(message).not.toContain("sk-abc123");
   }
+});
+
+test("turns rejection details off", () => {
+  const config = parseConfig(`${base}[game.feedback]\ndetailed_rejections = false`);
+  expect(config.detailedRejections).toBe(false);
 });
 
 describe("load", () => {

@@ -117,7 +117,15 @@ export function createGame(options: GameOptions = {}): Game {
  */
 function findMove(legal: Move[], input: string): Move | "illegal_move" | "promotion_required" {
   // Check, mate, annotation and en passant marks add nothing, so they may be wrong or missing.
-  const text = input.trim().replace(/(\s*e\.p\.)?[+#!?.]*$/, "");
+  const text = input
+    .trim()
+    // A move number, as in `6...Nf6` or `6. Nf6`. It says nothing about which move is meant.
+    .replace(/^(?:\d+\s*(?:\.(?:\s*(?:\.\.\.?|…))?|…(?:\s*\.\.\.)?)|\.\.\.|…)\s*/, "")
+    // Figurines of either color stand for their letter.
+    .replace(/[♔-♟]/g, (figurine) => "KQRBNPKQRBNP"[figurine.charCodeAt(0) - 0x2654] ?? figurine)
+    .replace(/(\s*e\.p\.)?[+#!?.]*$/, "")
+    // A space may separate two full squares, as in `Ng8 f6`.
+    .replace(/^([KQRBNPkqrnp]?[a-h][1-8]) +(?=[a-h][1-8])/, "$1");
 
   const castle = /^[O0o]-?[O0o](-?[O0o])?$/.exec(text);
   if (castle) {

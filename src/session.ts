@@ -20,11 +20,13 @@ export interface SessionSettings {
     /** What identifies the connection to the model. Never credentials. */
     connection: Readonly<Record<string, unknown>>;
   };
+  /** Whether a rejection repeats the refused move to the model and draws the board. */
+  detailedRejections?: boolean;
 }
 
 /** Wires a new game for each call: the user as white against the model as black. */
 export function createSessionFactory(settings: SessionSettings): () => Session {
-  const { record, model, maxIllegalAttempts } = settings;
+  const { record, model, maxIllegalAttempts, detailedRejections = true } = settings;
   return () => {
     const human = createHumanPlayer();
     const game = createGame({ maxIllegalAttempts: { black: maxIllegalAttempts } });
@@ -36,7 +38,13 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
           version: record.version,
           fen: game.snapshot().fen,
           white: { type: "human" },
-          black: { type: "llm", model, provider: record.connection, maxIllegalAttempts },
+          black: {
+            type: "llm",
+            model,
+            provider: record.connection,
+            maxIllegalAttempts,
+            detailedRejections,
+          },
         },
       });
     const connection = recorder ? recorder.provider(settings.provider) : settings.provider;
@@ -53,7 +61,11 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         return response;
       },
     };
-    const black = createLlmPlayer({ provider, model });
+    const black = createLlmPlayer({
+      provider,
+      model,
+      detailedRejections,
+    });
     const match = createMatch(game, { white: human, black });
     // Subscribed first, so a write error is known by the time the interface draws.
     recorder?.watch(match);
