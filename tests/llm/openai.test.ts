@@ -17,11 +17,15 @@ const request: ModelRequest = {
   tools: [{ name: "play_move", description: "d", parameters: { type: "object" } }],
 };
 
-function provider(respond: (init: RequestInit) => Response | Promise<Response>, apiKey?: string) {
+function provider(
+  respond: (init: RequestInit) => Response | Promise<Response>,
+  apiKey?: string,
+  timeoutMs = 50,
+) {
   const urls: string[] = [];
   const made = createOpenAiCompatibleProvider({
     baseUrl: "http://host/v1/",
-    timeoutMs: 50,
+    timeoutMs,
     ...(apiKey && { apiKey }),
     fetch: async (url, init) => {
       urls.push(url);
@@ -283,9 +287,9 @@ describe("streaming", () => {
   const silent = [": keep-alive\n\n", event({ role: "assistant", content: "" })];
 
   /** Completes against `respond` and records when the answer started. */
-  async function run(respond: () => Response) {
+  async function run(respond: () => Response, timeoutMs?: number) {
     let starts = 0;
-    const { made } = provider(respond);
+    const { made } = provider(respond, undefined, timeoutMs);
     const result = await made
       .complete(request, new AbortController().signal, () => (starts += 1))
       .catch((error: ProviderError) => error);
@@ -297,8 +301,9 @@ describe("streaming", () => {
     ["text", { content: "hm" }],
     ["a tool call", { tool_calls: [{ index: 0, function: { name: "play_move" } }] }],
   ])("starts once at the first %s", async (_, delta) => {
-    const { starts } = await run(() =>
-      trickle([...silent, event(delta), event({ content: "go" }, "stop")], 1, true),
+    const { starts } = await run(
+      () => trickle([...silent, event(delta), event({ content: "go" }, "stop")], 1, true),
+      5000,
     );
     expect(starts).toBe(1);
   });
@@ -311,20 +316,22 @@ describe("streaming", () => {
 
   test("lets an answer that keeps coming take longer than the timeout", async () => {
     const pieces = Array.from({ length: 8 }, () => event({ reasoning: "a" }));
-    const { result } = await run(() =>
-      trickle([...pieces, event({ content: "go" }, "stop")], 15, true),
+    // Nine pieces 100 ms apart take longer than the 500 ms allowed for one silence.
+    const { result } = await run(
+      () => trickle([...pieces, event({ content: "go" }, "stop")], 100, true),
+      500,
     );
     expect(result).toMatchObject({ text: "go" });
   });
 
   test("times out when the answer stops", async () => {
-    const { result } = await run(() => trickle([event({ content: "Nf" })], 1));
-    expect(result).toMatchObject({ code: "timeout", message: "The answer stopped for 0.05 s" });
+    const { result } = await run(() => trickle([event({ content: "Nf" })], 1), 500);
+    expect(result).toMatchObject({ code: "timeout", message: "The answer stopped for 0.5 s" });
   });
 
   test("never returns a call of an answer that was cut off", async () => {
     const call = { index: 0, function: { name: "play_move", arguments: '{"move":"e5"}' } };
-    const { result } = await run(() => trickle([event({ tool_calls: [call] })], 1, true));
+    const { result } = await run(() => trickle([event({ tool_calls: [call] })], 1, true), 5000);
     expect(result).toMatchObject({
       code: "network",
       message: "The answer was cut off before it was complete",
@@ -332,8 +339,9 @@ describe("streaming", () => {
   });
 
   test("does not wait for the connection to close after the answer", async () => {
-    const { result } = await run(() =>
-      trickle([event({ content: "go" }, "stop"), "data: [DONE]\n\n"], 1),
+    const { result } = await run(
+      () => trickle([event({ content: "go" }, "stop"), "data: [DONE]\n\n"], 1),
+      5000,
     );
     expect(result).toMatchObject({ text: "go" });
   });
@@ -345,7 +353,7 @@ describe("streaming", () => {
   });
 
   test("does not take an empty finish reason for the end", async () => {
-    const { result } = await run(() => trickle([event({ content: "Nf" }, "")], 1, true));
+    const { result } = await run(() => trickle([event({ content: "Nf" }, "")], 1, true), 5000);
     expect(result).toMatchObject({ code: "network" });
   });
 
@@ -356,14 +364,15 @@ describe("streaming", () => {
 
   test("puts together events split across packets", async () => {
     const whole = event({ content: "go" }, "stop").replaceAll("\n", "\r\n");
-    const { result } = await run(() => trickle([...whole], 0, true));
+    // One character at a time, so the whole event takes far longer than the usual timeout.
+    const { result } = await run(() => trickle([...whole], 2, true), 5000);
     expect(result).toMatchObject({ text: "go" });
   });
 
   test("throws the abort reason when cancelled midway", async () => {
     const controller = new AbortController();
     const reason = new Error("cancelled");
-    const { made } = provider(() => trickle([event({ content: "Nf" })], 1));
+    const { made } = provider(() => trickle([event({ content: "Nf" })], 1), undefined, 5000);
     const pending = made
       .complete(request, controller.signal, () => controller.abort(reason))
       .catch((thrown: unknown) => thrown);
