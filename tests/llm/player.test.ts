@@ -77,6 +77,17 @@ describe("conversation", () => {
     expect(events.filter((event) => event.type === "comment")).toHaveLength(3);
   });
 
+  test("says the turn is over once a move is accepted, and keeps the tool", async () => {
+    const { provider } = await setup([move("e5"), say("ok")]);
+    const closing = provider.requests[1];
+    expect(content(closing?.messages.at(-1))).toEqual({
+      status: "accepted",
+      san: "e5",
+      note: expect.stringContaining("turn is over"),
+    });
+    expect(closing?.tools.map((tool) => tool.name)).toEqual(["play_move"]);
+  });
+
   test("repeats the position after an illegal move", async () => {
     const { provider, match } = await setup([move("e4", "1"), move("e5", "2"), say("ok")]);
     expect(content(provider.requests[1]?.messages.at(-1))).toEqual({
