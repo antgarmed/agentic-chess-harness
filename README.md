@@ -38,7 +38,7 @@ the server reports them.
 Each game is saved in `~/.ach/games/`, one [JSON Lines](https://jsonlines.org) file per game,
 written as the game goes. The file starts with the first accepted move. It holds the settings (no
 credentials), every message sent to the model, its answers with the reasoning that the server
-returns, errors, moves, rejected attempts and the result. Nothing is deleted automatically.
+returns, errors (for an unusable or cut off answer, only the error message), moves, rejected attempts and the result. Nothing is deleted automatically.
 
 Each line has a `type` and a `time`: `game_started` (with the format version, `v`), `model_request`
 (only the messages that are new), `model_response`, `model_error`, `move_played`, `move_rejected`,

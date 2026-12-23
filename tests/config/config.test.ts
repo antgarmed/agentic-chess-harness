@@ -106,6 +106,8 @@ describe("API key", () => {
   test("comes from the named variable", () => {
     const config = parseConfig(`${base}api_key_env = "KEY"`);
     expect(readApiKey(config, { KEY: "s" })).toBe("s");
+    expect(readApiKey(config, { KEY: "s \r\n" })).toBe("s");
+    expect(() => readApiKey(config, { KEY: "  " })).toThrow(ConfigError);
     expect(() => readApiKey(config, {})).toThrow(ConfigError);
     expect(readApiKey(parseConfig(base), {})).toBeUndefined();
   });
