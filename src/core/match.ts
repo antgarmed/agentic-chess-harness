@@ -1,0 +1,232 @@
+import type { Game } from "./game.ts";
+import type { Player, Turn } from "./player.ts";
+import type { Color, GameSnapshot, MoveResult, PlayedMove, Rejected } from "./types.ts";
+
+/** The game plus what the match is doing. */
+export interface MatchSnapshot {
+  /** State of the referee. */
+  readonly game: GameSnapshot;
+  /** The side whose player is still working. After a move it can differ from `game.turn`. */
+  readonly thinking?: Color;
+  /** Technical error that paused the match. `retry` resumes it. */
+  readonly error?: Error;
+}
+
+/** What a subscriber is told. The snapshot, not the event order, is the truth. */
+export type MatchEvent =
+  /** The snapshot changed. */
+  | { type: "update" }
+  /** A move was accepted. */
+  | { type: "move"; color: Color; move: PlayedMove }
+  /** A side used up one of its attempts, or submitted while it has no limit. */
+  | { type: "rejected"; color: Color; rejection: Rejected }
+  /** A player said something to the user. */
+  | { type: "comment"; color: Color; text: string }
+  /** A player failed after its move. The move stands and the match goes on. */
+  | { type: "late_error"; color: Color; error: Error };
+
+/**
+ * Runs a game between two players, one turn at a time.
+ *
+ * A paused match has an `error` in its snapshot. Cancelled turns are aborted and whatever they
+ * answer afterwards is ignored.
+ */
+export interface Match {
+  /** Gives the first turn. Only the first call has an effect. */
+  start(): void;
+  /** Gives the turn again after a technical error. */
+  retry(): void;
+  /** Ends the game for `color` and aborts the running turn. */
+  resign(color: Color): void;
+  /** Cancels the running turn and drops the match. A cancelled match has no result. */
+  dispose(): void;
+  /** The current state. */
+  snapshot(): MatchSnapshot;
+  /** Returns the function that unsubscribes. A listener that throws does not stop the match. */
+  subscribe(listener: (event: MatchEvent) => void): () => void;
+}
+
+/** Settings of a match. */
+export interface MatchOptions {
+  /** Receives what a listener throws. By default it is rethrown outside the match. */
+  onListenerError?: (error: unknown) => void;
+}
+
+interface RunningTurn {
+  readonly color: Color;
+  readonly handle: Turn;
+  readonly controller: AbortController;
+  expired: boolean;
+}
+
+/** Creates a match over `game`. Nothing happens until {@link Match.start}. */
+export function createMatch(
+  game: Game,
+  players: Readonly<Record<Color, Player>>,
+  options: MatchOptions = {},
+): Match {
+  const onListenerError =
+    options.onListenerError ??
+    ((thrown: unknown) =>
+      queueMicrotask(() => {
+        throw thrown;
+      }));
+  const listeners = new Set<(event: MatchEvent) => void>();
+  let running: RunningTurn | undefined;
+  let error: Error | undefined;
+  let started = false;
+  let disposed = false;
+
+  function emit(event: MatchEvent): void {
+    // A copy, so a listener can subscribe or unsubscribe during the event.
+    for (const listener of [...listeners]) {
+      // A broken view must not leave a turn half done.
+      try {
+        listener(event);
+      } catch (thrown) {
+        onListenerError(thrown);
+      }
+    }
+  }
+
+  function createTurn(color: Color): RunningTurn {
+    const controller = new AbortController();
+    let moved = false;
+    let closed = false;
+
+    function attempt(submit: () => MoveResult): MoveResult {
+      if (current.expired || moved) {
+        closed = true;
+        return { status: "rejected", reason: "turn_over" };
+      }
+      const result = submit();
+      if (result.status === "accepted") {
+        moved = true;
+        emit({ type: "move", color, move: { san: result.san, uci: result.uci } });
+      } else if (result.reason !== "turn_over") {
+        emit({ type: "rejected", color, rejection: result });
+      }
+      emit({ type: "update" });
+      return result;
+    }
+
+    const current: RunningTurn = {
+      color,
+      controller,
+      expired: false,
+      handle: {
+        get snapshot() {
+          return game.snapshot();
+        },
+        get moved() {
+          return moved;
+        },
+        get over() {
+          return current.expired || closed || game.snapshot().status === "finished";
+        },
+        play: (move) => attempt(() => game.submitMove(move)),
+        miss: () => attempt(() => game.miss()),
+        comment(text) {
+          if (!current.expired) emit({ type: "comment", color, text });
+        },
+      },
+    };
+    return current;
+  }
+
+  function runTurn(): void {
+    const color = game.snapshot().turn;
+    const turn = createTurn(color);
+    running = turn;
+    error = undefined;
+    let done: Promise<void>;
+    try {
+      done = players[color].takeTurn(turn.handle, turn.controller.signal);
+    } catch (thrown) {
+      done = Promise.reject(toError(thrown));
+    }
+    void done.then(
+      () => settle(turn),
+      (reason: unknown) => settle(turn, toError(reason)),
+    );
+    // Announced once the player has the turn, so a listener can already act on it.
+    emit({ type: "update" });
+  }
+
+  function settle(turn: RunningTurn, failure?: Error): void {
+    // Late answers of cancelled turns are ignored.
+    if (turn.expired) return;
+    turn.expired = true;
+    running = undefined;
+    if (failure && turn.handle.moved) {
+      emit({ type: "late_error", color: turn.color, error: failure });
+      // A listener may have resigned or disposed the match, or it may be over.
+      if (disposed) return;
+    }
+
+    if (game.snapshot().status === "finished") {
+      emit({ type: "update" });
+    } else if (turn.handle.moved) {
+      // The move stands even if the player failed afterwards.
+      runTurn();
+    } else {
+      error = failure ?? new Error("The player ended its turn without moving");
+      emit({ type: "update" });
+    }
+  }
+
+  function cancelTurn(): void {
+    const turn = running;
+    if (!turn) return;
+    turn.expired = true;
+    running = undefined;
+    turn.controller.abort();
+  }
+
+  return {
+    start() {
+      if (started || disposed || game.snapshot().status === "finished") return;
+      started = true;
+      runTurn();
+    },
+
+    retry() {
+      if (!disposed && error && game.snapshot().status !== "finished") runTurn();
+    },
+
+    resign(color) {
+      if (disposed || game.snapshot().status === "finished") return;
+      game.resign(color);
+      error = undefined;
+      cancelTurn();
+      emit({ type: "update" });
+    },
+
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      listeners.clear();
+      cancelTurn();
+    },
+
+    snapshot() {
+      const snapshot = game.snapshot();
+      return {
+        game: snapshot,
+        ...(running && snapshot.status !== "finished" && { thinking: running.color }),
+        ...(error && { error }),
+      };
+    },
+
+    subscribe(listener) {
+      if (!disposed) listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+function toError(thrown: unknown): Error {
+  return thrown instanceof Error ? thrown : new Error(String(thrown));
+}
