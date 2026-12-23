@@ -20,5 +20,5 @@
     "noUnusedParameters": true,
     "skipLibCheck": true
   },
-  "include": ["src", "tests", "scripts", "spikes"]
+  "include": ["src", "tests", "scripts"]
 }

@@ -4,38 +4,81 @@ A harness for LLMs to play chess without a chess engine choosing their moves. Th
 the game state, enforces the rules and gives the model its context and tools. The model alone
 picks the moves.
 
-**Status:** early setup. There is no playable game yet.
+**Status:** first playable version. You play white in the terminal against a model that plays black.
 
 ## Requirements
 
 [Bun](https://bun.com) 1.5.0 (pinned in `.bun-version`).
 
-## Development
+## Play
 
 ```sh
 bun install
-bun run start       # run the CLI
+bun run start --mock    # offline stand-in, no configuration
+bun run start           # against the model in your configuration
+bun run build           # AOT-compiled executable, dist/ach
+```
+
+Type a move in SAN or UCI (`e4`, `Nf3`, `g1f3`, `O-O`, `e8=Q`) and press Enter. Commands:
+
+| Command   | What it does                                |
+| --------- | ------------------------------------------- |
+| `/new`    | start another game                          |
+| `/resign` | give up                                     |
+| `/retry`  | ask the model again after a technical error |
+| `/quit`   | leave (Ctrl+C works too)                    |
+
+PageUp and PageDown scroll the transcript.
+
+When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
+the server reports them.
+
+## Configuration
+
+Settings are read from `~/.ach/config.toml`. Any server with the OpenAI Chat Completions API and
+tool calling works. Unknown keys are errors (providers you don't use are not checked).
+
+```toml
+[defaults]
+provider = "local"
+model = "qwen3:8b"
+
+[providers.local]
+type = "openai-compatible"
+base_url = "http://localhost:11434/v1"
+# Name of the environment variable that holds the key, if the server needs one.
+# api_key_env = "OPENAI_API_KEY"
+# timeout_seconds = 120
+
+[game.rules]
+max_illegal_move_attempts_per_turn = 3
+```
+
+The API key never goes in the file: `api_key_env` names the environment variable that has it.
+
+The model loses the game after `max_illegal_move_attempts_per_turn` rejected attempts in one turn.
+You have no limit. Technical errors (network, rate limits, credentials) never count: they pause
+the game.
+
+## Limitations
+
+- You always play white, and there is one model per run. Restart to change the configuration.
+- Games live in memory. There are no saved games or PGN export yet.
+- The model has one tool, `play_move`. It cannot query the board yet.
+- You can't write to the model.
+- The whole conversation is sent on every request, so local servers need a context large enough
+  for a full game (Ollama's default may be too small).
+- Threefold repetition and the fifty-move rule end the game at once, without a claim.
+- `bun compile` (`--aot`) is experimental in Bun 1.5 and only builds for the platform it runs on.
+
+## Development
+
+```sh
 bun test            # tests
 bun fmt             # format every file (`bun fmt --check` only reports)
 bun lint            # lint, type-aware rules included (`bun lint --fix` fixes what it can)
 bun run typecheck   # strict type check with `bun check`
-bun run build       # AOT-compiled executable in dist/
 ```
-
-`bun compile` (`--aot`) is experimental in Bun 1.5 and only builds for the platform it runs on.
-
-### AOT check for the TUI
-
-`spikes/aot-tui` is a throwaway program that checks that chess.js and OpenTUI work in a compiled
-executable.
-
-```sh
-bun run spike:tui          # try it from source
-bun run spike:tui:build    # build dist/spike-aot and dist/spike-jit
-```
-
-Run either executable in a terminal, type a move such as `e4`, press Enter, and press Esc to quit.
-With `--check` it runs headless and prints `ok`.
 
 ## Security
 

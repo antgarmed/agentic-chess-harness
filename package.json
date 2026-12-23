@@ -10,21 +10,19 @@
     "bun": ">=1.5.0"
   },
   "scripts": {
-    "start": "bun run src/cli.ts",
+    "start": "bun run src/main.ts",
     "test": "bun test",
     "typecheck": "bun check",
-    "build": "bun build --compile --aot src/cli.ts --outfile dist/ach",
-    "spike:tui": "bun run spikes/aot-tui/main.ts",
-    "spike:tui:build": "bun run scripts/build-spike.ts"
+    "build": "bun run scripts/build.ts"
   },
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
-    "@opentui/core": "0.9.19",
     "@types/bun": "1.5.0",
     "eslint-plugin-jsdoc": "65.9.2"
   },
   "dependencies": {
-    "chess.js": "1.4.0"
+    "chess.js": "1.4.0",
+    "@opentui/core": "0.9.19"
   }
 }
