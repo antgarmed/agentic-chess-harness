@@ -203,7 +203,8 @@ export function readApiKey(
 ): string | undefined {
   const name = config.provider.apiKeyEnv;
   if (name === undefined) return undefined;
-  const key = env[name];
+  // Servers get the header trimmed. An untrimmed key would not be found when one echoes it back.
+  const key = env[name]?.trim();
   // The value is not echoed: someone may have pasted the key itself as the name.
   if (!key) throw new ConfigError("The environment variable named by api_key_env is not set");
   return key;
