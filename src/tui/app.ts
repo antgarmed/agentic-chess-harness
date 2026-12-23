@@ -62,7 +62,7 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     if (game.outcome) {
       const usage = session.usage();
       const tokens = usage ? `, ${usage.inputTokens} tokens in, ${usage.outputTokens} out` : "";
-      return `${resultText(game.outcome)}. Type /new to play again.\nModel: ${modelRejections} rejected attempts${tokens}`;
+      return `${resultText(game.outcome)}. Type /new to play again.\nModel: ${modelRejections} rejected ${modelRejections === 1 ? "attempt" : "attempts"}${tokens}`;
     }
     // One line: a server can answer with a whole HTML page.
     if (error) return `Type /retry to ask again, or /new.\n${error.message.replace(/\s+/g, " ")}`;
@@ -97,7 +97,7 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
       lines.push(`   “${event.text}”`);
     } else if (event.type === "rejected" && event.color === "black") {
       modelRejections += 1;
-      lines.push(rejectionLine(event.color, event.rejection));
+      lines.push(rejectionLine(event.color, event.rejection, event.input));
     } else if (event.type === "late_error") {
       lines.push(`! ${event.error.message}`);
     }
