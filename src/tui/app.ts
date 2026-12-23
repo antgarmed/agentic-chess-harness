@@ -20,6 +20,10 @@ export interface AppOptions {
 
 const HELP = "Type a move (e4, Nf3, O-O). Commands: /new /resign /retry /quit";
 
+/** Room for the title, the board, two lines of status and the input. */
+const MIN_WIDTH = 40;
+const MIN_HEIGHT = 13;
+
 /**
  * Shows games in `renderer` until it is destroyed. The game state stays in the match: the interface
  * only keeps the transcript and what it has to tell the user.
@@ -36,7 +40,7 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     stickyStart: "bottom",
   });
   const log = new TextRenderable(ctx, { content: "" });
-  const status = new TextRenderable(ctx, { content: "", flexShrink: 0 });
+  const status = new TextRenderable(ctx, { content: "", height: 2, flexShrink: 0 });
   const input = new InputRenderable(ctx, { placeholder: HELP, flexShrink: 0 });
 
   transcript.add(log);
@@ -60,13 +64,24 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
       const tokens = usage ? `, ${usage.inputTokens} tokens in, ${usage.outputTokens} out` : "";
       return `${resultText(game.outcome)}. Type /new to play again.\nModel: ${modelRejections} rejected attempts${tokens}`;
     }
-    if (error) return `${error.message}\nType /retry to ask again, or /new.`;
+    // One line: a server can answer with a whole HTML page.
+    if (error) return `Type /retry to ask again, or /new.\n${error.message.replace(/\s+/g, " ")}`;
     if (notice) return notice;
-    if (thinking === "black") return "Black is thinking…";
+    if (thinking === "black") {
+      return game.turn === "black"
+        ? "Black is thinking…"
+        : "Black is finishing its turn, wait to move…";
+    }
     return "Your move (white).";
   }
 
   function draw(): void {
+    const small = renderer.width < MIN_WIDTH || renderer.height < MIN_HEIGHT;
+    main.visible = !small;
+    if (small) {
+      status.content = `Enlarge the terminal to ${MIN_WIDTH}x${MIN_HEIGHT} or more.`;
+      return;
+    }
     board.content = boardText(session.match.snapshot().game.fen);
     log.content = lines.join("\n");
     status.content = statusText();
@@ -76,7 +91,8 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     if (event.type === "move") {
       const ply = session.match.snapshot().game.history.length;
       lines.push(moveLine(event.color, event.move, ply));
-      if (event.color === "white") notice = undefined;
+      // What was said about the previous position no longer applies.
+      notice = undefined;
     } else if (event.type === "comment") {
       lines.push(`   “${event.text}”`);
     } else if (event.type === "rejected" && event.color === "black") {
@@ -109,8 +125,6 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     else if (!session.match.snapshot().game.outcome) {
       const result = session.human.submit(text);
       if (!result) {
-        // Kept in the input line, to send again.
-        input.value = text;
         notice = "It is not your turn yet.";
       } else if (result.status === "rejected") {
         notice = refusal(text, result);
@@ -124,6 +138,11 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     if (!text) return;
     input.value = "";
     submit(text);
+  });
+  renderer.on("resize", draw);
+  renderer.keyInput.on("keypress", (key) => {
+    if (key.name === "pageup") transcript.scrollBy(-transcript.height);
+    else if (key.name === "pagedown") transcript.scrollBy(transcript.height);
   });
   renderer.once("destroy", () => session.match.dispose());
   input.focus();

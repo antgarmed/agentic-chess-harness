@@ -13,8 +13,8 @@ import { mountApp } from "../../src/tui/app.ts";
 let setup: TestRendererSetup;
 afterEach(() => setup.dispose());
 
-async function open(provider: ModelProvider) {
-  setup = await createTestRenderer({ width: 90, height: 24 });
+async function open(provider: ModelProvider, width = 90, height = 24) {
+  setup = await createTestRenderer({ width, height });
   mountApp(setup.renderer, {
     title: "test",
     newSession: createSessionFactory({ provider, model: "m", maxIllegalAttempts: 3 }),
@@ -47,6 +47,47 @@ describe("app", () => {
     await shows("Not a legal move: e5");
     await send("/draw");
     await shows("Unknown command: /draw");
+  });
+
+  test("does not let an early move swallow the next command", async () => {
+    let calls = 0;
+    await open({
+      complete: (_, signal) =>
+        new Promise((_resolve, reject) => {
+          calls += 1;
+          signal.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    });
+    await send("e4");
+    await send("d4");
+    await shows("not your turn");
+    await send("/new");
+    await setup.waitForFrame((frame) => frame.includes("Your move"));
+    expect(calls).toBe(1);
+  });
+
+  test("retries after a long error without losing the input line", async () => {
+    await open(
+      createMockProvider([
+        new ProviderError("network", `HTTP 500: <html>\n${"<p>\n".repeat(40)}`),
+        { text: "back", toolCalls: [] },
+        { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e5"}' }] },
+        { toolCalls: [] },
+      ]),
+    );
+    await send("e4");
+    const frame = await shows("HTTP 500");
+    expect(frame).toContain("8  r  n  b");
+    expect(frame).toContain("Commands:");
+    await send("/retry");
+    await shows("Black plays e5");
+  });
+
+  test("asks for a bigger terminal and recovers", async () => {
+    await open(createDemoProvider(), 30, 10);
+    await shows("Enlarge the");
+    setup.resize(90, 24);
+    await shows("Your move");
   });
 
   test("shows the result with the figures of the model", async () => {

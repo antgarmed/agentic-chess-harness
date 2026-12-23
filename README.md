@@ -28,13 +28,15 @@ Type a move in SAN or UCI (`e4`, `Nf3`, `g1f3`, `O-O`, `e8=Q`) and press Enter. 
 | `/retry`  | ask the model again after a technical error |
 | `/quit`   | leave (Ctrl+C works too)                    |
 
+PageUp and PageDown scroll the transcript.
+
 When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
 the server reports them.
 
 ## Configuration
 
 Settings are read from `~/.ach/config.toml`. Any server with the OpenAI Chat Completions API and
-tool calling works. Unknown keys are errors.
+tool calling works. Unknown keys are errors (providers you don't use are not checked).
 
 ```toml
 [defaults]

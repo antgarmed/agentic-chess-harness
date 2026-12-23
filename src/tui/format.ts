@@ -30,14 +30,19 @@ export function moveLine(color: Color, move: PlayedMove, ply: number): string {
 /** One line of the transcript for a rejected attempt. */
 export function rejectionLine(color: Color, rejection: Rejected): string {
   const left =
-    rejection.attemptsLeft === undefined ? "" : `, ${rejection.attemptsLeft} attempts left`;
-  return `✗ ${SIDE[color]}: ${rejection.reason.replaceAll("_", " ")}${left}`;
+    rejection.attemptsLeft === undefined
+      ? ""
+      : `, ${rejection.attemptsLeft} ${rejection.attemptsLeft === 1 ? "attempt" : "attempts"} left`;
+  // `no_move` also covers calls that could not be read.
+  const reason =
+    rejection.reason === "no_move" ? "no readable move" : rejection.reason.replaceAll("_", " ");
+  return `✗ ${SIDE[color]}: ${reason}${left}`;
 }
 
 /** What to tell the user when the move they typed is refused. */
 export function refusal(input: string, rejection: Rejected): string {
   return rejection.reason === "promotion_required"
-    ? `Name the new piece, for example ${input}=Q`
+    ? `Name the new piece, for example ${input.replace(/(\s*e\.p\.)?[+#!?.]*$/, "")}=Q`
     : `Not a legal move: ${input}`;
 }
 
