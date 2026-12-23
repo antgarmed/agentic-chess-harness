@@ -54,6 +54,8 @@ Pull requests are squash merged, so the pull request title becomes the commit on
 must follow [Conventional Commits](https://www.conventionalcommits.org), and CI checks it. Keep each
 pull request small and about one thing.
 
+Don't include links to AI coding sessions in commits or pull requests. CI fails if it finds one.
+
 ## License
 
 [Apache 2.0](LICENSE)
