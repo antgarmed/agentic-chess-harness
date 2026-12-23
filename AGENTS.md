@@ -1,0 +1,56 @@
+# AGENTS.md
+
+Instructions for coding agents working on Agentic Chess Harness. [README.md](README.md) describes
+the project. Its [Contributing](README.md#contributing) section holds the rules for language,
+documentation, commits and pull requests, and they apply to agents too. Read it first.
+
+## Commands
+
+Use Bun, in the version pinned in `.bun-version`. Don't use npm, pnpm or yarn.
+
+```sh
+bun install
+```
+
+Run it before anything else. Without the installed types, `bun lint` reports many false
+`no-unsafe-*` warnings.
+
+Before pushing, run the same checks as CI:
+
+```sh
+bun fmt --check               # `bun fmt` fixes it
+bun lint --max-warnings 0
+bun run typecheck
+bun test
+bun run build
+```
+
+Don't add `fmt` or `lint` scripts to `package.json`: they would replace Bun's built-in commands.
+
+## Product rules
+
+- The harness keeps the game state and enforces the rules. The model alone picks the moves.
+- Never help a player choose a move with an engine, an evaluation, a ranking of moves or a
+  tablebase.
+- Never replace an illegal or missing move with one the player did not choose.
+- Keep credentials out of configuration exports, traces, logs and the repository.
+- A model that plays gets only the tools the harness defines: no shell, filesystem or web access.
+
+## Architecture
+
+Pragmatic SOLID. The core doesn't depend on the user interface or the model provider.
+
+- `src/core` holds the rules, the match and the player contract. It imports only its own files and
+  `chess.js`, and uses no Bun API. `tests/core/boundaries.test.ts` checks this.
+- Dependencies point towards the core, never out of it.
+- chess.js types don't leave the core.
+- Don't add an interface or abstraction for a feature that doesn't exist yet.
+
+## Tests
+
+Tests use `bun test` and live in `tests/`. They run offline: never call a real model provider or
+need an API key. Add or update tests with every change in behaviour.
+
+## Commits and pull requests
+
+If you credit an AI agent, use only a `Co-Authored-By` commit trailer.
