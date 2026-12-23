@@ -38,7 +38,7 @@ Don't add `fmt` or `lint` scripts to `package.json`: they would replace Bun's bu
 
 ## Architecture
 
-Pragmatic ports and adapters.
+Pragmatic SOLID. The core doesn't depend on the user interface or the model provider.
 
 - `src/core` holds the rules, the match and the player contract. It imports only its own files and
   `chess.js`, and uses no Bun API. `tests/core/boundaries.test.ts` checks this.
