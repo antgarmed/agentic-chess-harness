@@ -83,9 +83,17 @@ describe("conversation", () => {
     expect(content(closing?.messages.at(-1))).toEqual({
       status: "accepted",
       san: "e5",
-      note: expect.stringContaining("turn is over"),
+      note: "Your turn is over. Don't call any tool until your next turn; you may add a short comment.",
     });
     expect(closing?.tools.map((tool) => tool.name)).toEqual(["play_move"]);
+  });
+
+  test("ends the turn, without another request, when the model calls again after its move", async () => {
+    const { provider, match, events } = await setup([move("e5", "1"), move("e5", "2"), say("x")]);
+    expect(provider.requests).toHaveLength(2);
+    expect(events.filter((event) => event.type === "rejected")).toHaveLength(0);
+    expect(match.snapshot()).toMatchObject({ game: { turn: "white", illegalAttempts: 0 } });
+    expect(match.snapshot().error).toBeUndefined();
   });
 
   test("repeats the position after an illegal move", async () => {
