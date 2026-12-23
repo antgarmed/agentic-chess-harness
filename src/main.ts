@@ -46,9 +46,8 @@ async function configuredOptions(): Promise<AppOptions | undefined> {
   const provider = createConfiguredProvider(config.provider, readApiKey(config));
   // The name of the key's variable is left out: it says nothing about the game.
   const { apiKeyEnv: _, ...connection } = config.provider;
-  const effort = config.reasoningEffort ? ` · ${config.reasoningEffort} effort` : "";
   return {
-    title: `Agentic Chess Harness · ${config.model} (${config.provider.name})${effort}`,
+    title: `Agentic Chess Harness · ${config.model} (${config.provider.name}) · ${config.reasoningEffort ?? "default"} effort`,
     newSession: createSessionFactory({
       provider,
       model: config.model,
