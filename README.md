@@ -69,6 +69,9 @@ base_url = "http://localhost:11434/v1"
 # whole game, which costs more on every request) or "off". Some models need it to use tools.
 # Use "off" if the server rejects reasoning_content.
 # preserve_reasoning = "turn"
+# How much the model reasons, such as "low" or "high". Each model takes its own levels; without it,
+# the server decides.
+# reasoning_effort = "high"
 
 # Google AI Studio. Set provider = "google" above to use it.
 # [providers.google]
@@ -86,6 +89,11 @@ max_illegal_move_attempts_per_turn = 3
 With `preserve_reasoning = "turn"`, the default, the reasoning goes back to the model while its turn
 lasts, refused moves included, and is left out from the next turn on. Saved games keep it in full
 with any value.
+
+`reasoning_effort` is sent as `reasoning_effort` to an `openai-compatible` server, and as the
+thinking level to `google`, which takes `"minimal"`, `"low"`, `"medium"`, `"high"` or `"xhigh"`.
+Models accept only some levels and the server rejects the rest: Gemma 4 takes `"minimal"` and
+`"high"`, and Gemini 2.5 takes none.
 
 The API key never goes in the file: `api_key_env` names the environment variable that has it.
 `google` requires it and needs no `base_url`. For Gemma models, Google's SDK sends the system prompt

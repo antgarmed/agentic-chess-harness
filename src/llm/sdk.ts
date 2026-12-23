@@ -32,6 +32,11 @@ export interface ConnectionOptions {
    * a provider requires are sent back regardless. `"turn"` by default.
    */
   preserveReasoning?: ReasoningRetention;
+  /**
+   * How much the model is asked to reason, such as `"low"`. Each model takes its own levels.
+   * Without it nothing is sent, and the server decides.
+   */
+  reasoningEffort?: string;
   /** Replaces the global `fetch`, for tests. */
   fetch?: Fetch;
 }

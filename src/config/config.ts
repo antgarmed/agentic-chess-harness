@@ -12,6 +12,8 @@ export type ProviderConfig = {
   timeoutMs: number;
   /** How long the reasoning of the model is sent back to it. */
   preserveReasoning: ReasoningRetention;
+  /** How much the model is asked to reason. The server decides when absent. */
+  reasoningEffort?: string;
 } & (
   | {
       /** Any server with the OpenAI Chat Completions API. */
@@ -39,6 +41,9 @@ export interface Config {
   detailedRejections: boolean;
 }
 
+/** The levels Gemini knows. Each model takes only some of them. */
+const GOOGLE_EFFORTS: readonly string[] = ["minimal", "low", "medium", "high", "xhigh"];
+
 const RETENTIONS: readonly ReasoningRetention[] = ["turn", "game", "off"];
 
 /** The file cannot be used. The message says what to fix. */
@@ -62,6 +67,9 @@ base_url = "http://localhost:11434/v1"
 # whole game, which costs more on every request) or "off". Some models need it to use tools.
 # Use "off" if the server rejects reasoning_content.
 # preserve_reasoning = "turn"
+# How much the model reasons, such as "low" or "high". Each model takes its own levels; without it,
+# the server decides.
+# reasoning_effort = "high"
 
 # Google AI Studio. Set provider = "google" above to use it.
 # [providers.google]
@@ -130,6 +138,7 @@ export function parseConfig(text: string): Config {
     "api_key_env",
     "timeout_seconds",
     "preserve_reasoning",
+    "reasoning_effort",
   ]);
   const type = requiredString(provider, "type", section);
   if (type !== "openai-compatible" && type !== "google") {
@@ -157,12 +166,24 @@ export function parseConfig(text: string): Config {
   if (preserveReasoning === undefined) {
     throw new ConfigError(`${section} "preserve_reasoning" must be "turn", "game" or "off"`);
   }
+  const reasoningEffort =
+    provider["reasoning_effort"] === undefined
+      ? undefined
+      : requiredString(provider, "reasoning_effort", section);
+  // Other servers have their own levels, so only Google's are checked here.
+  if (type === "google" && reasoningEffort !== undefined) {
+    if (!GOOGLE_EFFORTS.includes(reasoningEffort)) {
+      const known = GOOGLE_EFFORTS.map((level) => `"${level}"`).join(", ");
+      throw new ConfigError(`${section} "reasoning_effort" must be one of ${known}`);
+    }
+  }
   const connection = {
     name,
     ...(apiKeyEnv !== undefined && { apiKeyEnv }),
     // Local models can take minutes.
     timeoutMs: positiveInteger(provider, "timeout_seconds", section, 120, 86_400) * 1000,
     preserveReasoning,
+    ...(reasoningEffort !== undefined && { reasoningEffort }),
   };
 
   const game =

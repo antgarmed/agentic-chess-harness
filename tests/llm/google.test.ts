@@ -20,12 +20,17 @@ const signal = new AbortController().signal;
 
 function provider(
   answer: unknown,
-  options: { status?: number; preserveReasoning?: ReasoningRetention } = {},
+  options: {
+    status?: number;
+    preserveReasoning?: ReasoningRetention;
+    reasoningEffort?: string;
+  } = {},
 ) {
   const sent: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   const made = createGoogleProvider({
     apiKey: "secret",
     timeoutMs: 1000,
+    ...(options.reasoningEffort !== undefined && { reasoningEffort: options.reasoningEffort }),
     ...(options.preserveReasoning !== undefined && {
       preserveReasoning: options.preserveReasoning,
     }),
@@ -108,6 +113,14 @@ describe("google", () => {
     const configs = sent.map(({ body }) => body["generationConfig"]);
     expect(configs[0]).toMatchObject({ thinkingConfig: { includeThoughts: true } });
     expect(configs[1]).not.toHaveProperty("thinkingConfig");
+  });
+
+  test("asks for the reasoning effort as a thinking level", async () => {
+    const { made, sent } = provider(moved, { reasoningEffort: "low" });
+    await made.complete(request, signal);
+    expect(sent[0]?.body["generationConfig"]).toMatchObject({
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "low" },
+    });
   });
 
   test("sends the reasoning and the signature back", async () => {
