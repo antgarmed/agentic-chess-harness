@@ -85,7 +85,10 @@ describe("app", () => {
     await Bun.sleep(1100);
     await shows("Waiting for the model… 12 s");
     start();
-    await shows("Black is thinking… 12 s");
+    await shows("Black is thinking… 12 s /");
+    setSystemTime(new Date("2026-01-01T00:00:12.200Z"));
+    start();
+    await shows("Black is thinking… 12 s \\");
     reply({ toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e4"}' }] });
     await shows("Waiting for the model… 0 s (attempt 2 of 3)");
     setSystemTime();

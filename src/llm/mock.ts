@@ -14,7 +14,7 @@ export function createMockProvider(script: readonly ScriptStep[]): MockProvider 
   const requests: ModelRequest[] = [];
   return {
     requests,
-    complete(request, signal, onStart) {
+    complete(request, signal, onProgress) {
       // Inside a promise, so that what a step throws rejects instead of escaping the caller.
       return Promise.resolve().then(() => {
         signal.throwIfAborted();
@@ -24,7 +24,7 @@ export function createMockProvider(script: readonly ScriptStep[]): MockProvider 
         if (!step) throw new Error("The mock script has no more answers");
         if (step instanceof Error) throw step;
         const response = structuredClone(typeof step === "function" ? step(request) : step);
-        onStart?.();
+        onProgress?.();
         return response;
       });
     },

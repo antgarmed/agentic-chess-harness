@@ -7,10 +7,10 @@ import type { ModelProvider, ModelRequest, ModelResponse } from "./provider.ts";
  */
 export function createDemoProvider(): ModelProvider {
   return {
-    complete(request, signal, onStart) {
+    complete(request, signal, onProgress) {
       return Promise.resolve().then(() => {
         signal.throwIfAborted();
-        onStart?.();
+        onProgress?.();
         return answer(request);
       });
     },

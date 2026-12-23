@@ -60,16 +60,16 @@ export interface ModelProvider {
   /**
    * Asks the model for its next message. The answer arrives whole.
    *
-   * @param onStart - Called at most once, when the first content of the answer arrives (reasoning,
-   *   text or a tool call), so that a caller can tell a silent model from one that is answering.
-   *   Never called when no content arrives.
+   * @param onProgress - Called for each piece of content as it arrives (reasoning, text or a tool
+   *   call), so that a caller can tell a silent model from one that is answering, and see that it
+   *   still is. Never called when no content arrives.
    * @throws {@link ProviderError} When no usable answer arrives.
    * @throws The reason of `signal` when it aborts.
    */
   complete(
     request: ModelRequest,
     signal: AbortSignal,
-    onStart?: () => void,
+    onProgress?: () => void,
   ): Promise<ModelResponse>;
 }
 

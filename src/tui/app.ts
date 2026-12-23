@@ -20,6 +20,9 @@ export interface AppOptions {
 
 const HELP = "Type a move (e4, Nf3, O-O). Commands: /new /resign /retry /quit";
 
+/** Pieces can come faster than the screen is drawn, which would make the mark look still. */
+const BEAT_MS = 100;
+
 /** Room for the title, the board, two lines of status and the input. */
 const MIN_WIDTH = 40;
 const MIN_HEIGHT = 13;
@@ -58,6 +61,9 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   let modelRejections: number;
   /** When the model was last asked. */
   let askedAt = 0;
+  /** Turns over while the answer of the model arrives, and stands still when it stalls. */
+  let beat: "/" | "\\" = "/";
+  let beatAt = 0;
   /** Attempts the model had left after its last rejection. */
   let attemptsLeft: number | undefined;
 
@@ -80,8 +86,10 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
           ? ` (attempt ${tries + 1} of ${tries + attemptsLeft})`
           : "";
       if (!activity) return `Black is thinking…${attempt}`;
-      const what = activity === "waiting" ? "Waiting for the model…" : "Black is thinking…";
-      return `${what} ${Math.floor((Date.now() - askedAt) / 1000)} s${attempt}`;
+      const seconds = `${Math.floor((Date.now() - askedAt) / 1000)} s`;
+      return activity === "waiting"
+        ? `Waiting for the model… ${seconds}${attempt}`
+        : `Black is thinking… ${seconds} ${beat}${attempt}`;
     }
     return "Your move (white).";
   }
@@ -112,6 +120,12 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
       lines.push(rejectionLine(event.color, event.rejection));
     } else if (event.type === "activity" && event.activity === "waiting") {
       askedAt = Date.now();
+      beat = "/";
+      beatAt = 0;
+    } else if (event.type === "activity" && Date.now() - beatAt >= BEAT_MS) {
+      // The first piece of an answer only starts the mark.
+      if (beatAt !== 0) beat = beat === "/" ? "\\" : "/";
+      beatAt = Date.now();
     } else if (event.type === "late_error") {
       lines.push(`! ${event.error.message}`);
     }

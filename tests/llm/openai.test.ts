@@ -288,29 +288,30 @@ describe("streaming", () => {
 
   /** Completes against `respond` and records when the answer started. */
   async function run(respond: () => Response, timeoutMs?: number) {
-    let starts = 0;
+    let reports = 0;
     const { made } = provider(respond, undefined, timeoutMs);
     const result = await made
-      .complete(request, new AbortController().signal, () => (starts += 1))
+      .complete(request, new AbortController().signal, () => (reports += 1))
       .catch((error: ProviderError) => error);
-    return { result, starts };
+    return { result, reports };
   }
 
   test.each([
     ["reasoning", { reasoning: "hm" }],
     ["text", { content: "hm" }],
     ["a tool call", { tool_calls: [{ index: 0, function: { name: "play_move" } }] }],
-  ])("starts once at the first %s", async (_, delta) => {
-    const { starts } = await run(
-      () => trickle([...silent, event(delta), event({ content: "go" }, "stop")], 1, true),
-      5000,
-    );
-    expect(starts).toBe(1);
+  ])("reports each piece of content, here %s", async (_, delta) => {
+    const answered = (pieces: string[]) =>
+      run(() => trickle([...silent, ...pieces, event({}, "stop")], 1, true), 5000);
+    const once = await answered([event(delta)]);
+    const twice = await answered([event(delta), event({ reasoning: "more" })]);
+    expect(once.reports).toBeGreaterThan(0);
+    expect(twice.reports).toBe(once.reports + 1);
   });
 
   test("does not start on keep-alives and empty pieces", async () => {
-    const { result, starts } = await run(() => trickle(silent, 1));
-    expect(starts).toBe(0);
+    const { result, reports } = await run(() => trickle(silent, 1));
+    expect(reports).toBe(0);
     expect(result).toMatchObject({ code: "timeout", message: "No answer after 0.05 s" });
   });
 

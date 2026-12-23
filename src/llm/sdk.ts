@@ -85,7 +85,7 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
     adapter.apiKey ? text.replaceAll(adapter.apiKey, "[redacted]") : text;
 
   return {
-    async complete(request, signal, onStart) {
+    async complete(request, signal, onProgress) {
       signal.throwIfAborted();
       const silence = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -150,10 +150,8 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
       let started = false;
       const content = () => {
         restartTimer();
-        if (!started) {
-          started = true;
-          onStart?.();
-        }
+        started = true;
+        onProgress?.();
       };
       try {
         restartTimer();

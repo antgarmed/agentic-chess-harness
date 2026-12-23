@@ -70,7 +70,8 @@ at the start of the first user message.
 
 Answers are streamed. While the model has sent nothing, the status says
 `Waiting for the model…`; from its first reasoning, text or tool call it says `Black is thinking…`,
-both with the seconds since the request. A provider that hides the reasoning of its model keeps
+both with the seconds since the request. While an answer arrives, a `/` next to them turns into
+`\` and back; a still one means that nothing is coming. A provider that hides the reasoning of its model keeps
 saying it is waiting while the model thinks. `timeout_seconds` limits silence, not the whole answer,
 so a slow model that keeps sending is not cut off.
 

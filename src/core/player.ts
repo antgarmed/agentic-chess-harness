@@ -16,8 +16,8 @@ export interface Turn {
   /** Reports a reply without a move. */
   miss(): MoveResult;
   /**
-   * Tells the user what the player is doing. Never changes the game, and players that answer at
-   * once need not call it.
+   * Tells the user what the player is doing. Reporting the same again is a sign that it is still
+   * at it. Never changes the game, and players that answer at once need not call it.
    */
   report(activity: Activity): void;
   /** Shown to the user. Never changes the game. */
