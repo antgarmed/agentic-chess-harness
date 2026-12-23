@@ -31,7 +31,11 @@ function inspector(): Inspector {
   let finished = false;
   return {
     event(data) {
-      // Some servers add chunks of their own, which the SDK refuses without a list of choices.
+      // The SDK takes the mere presence of `error` for a failure, and some servers send it empty.
+      if (!data["error"]) delete data["error"];
+      // Others report a failure as an object of its own.
+      if (data["object"] === "error") data["error"] ??= { message: data["message"] };
+      // Some add chunks of their own, which the SDK refuses without a list of choices.
       if (!Array.isArray(data["choices"]) && !data["error"]) data["choices"] = [];
       const choice = asRecord((data["choices"] as unknown[] | undefined)?.[0]);
       // Some servers report an upstream failure inside a successful answer. It is not the model's.
@@ -43,6 +47,8 @@ function inspector(): Inspector {
           `The server failed: ${typeof detail === "string" ? detail : "no details"}`,
         );
       }
+      // Some servers send an empty reason until the last chunk, which the SDK would take as one.
+      if (choice?.["finish_reason"] === "") delete choice["finish_reason"];
       if (typeof choice?.["finish_reason"] === "string") finished = true;
       clean(data, asRecord(choice?.["delta"]));
       return undefined;

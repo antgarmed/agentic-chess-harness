@@ -338,6 +338,22 @@ describe("streaming", () => {
     expect(result).toMatchObject({ text: "go" });
   });
 
+  test("accepts an empty error field", async () => {
+    const chunk = { choices: [{ delta: { content: "go" }, finish_reason: "stop" }], error: null };
+    const { result } = await run(() => events([chunk, "[DONE]"]));
+    expect(result).toMatchObject({ text: "go" });
+  });
+
+  test("does not take an empty finish reason for the end", async () => {
+    const { result } = await run(() => trickle([event({ content: "Nf" }, "")], 1, true));
+    expect(result).toMatchObject({ code: "network" });
+  });
+
+  test("keeps the message of a failure sent as an object of its own", async () => {
+    const { result } = await run(() => events([{ object: "error", message: "overloaded" }]));
+    expect(result).toMatchObject({ message: "The server failed: overloaded" });
+  });
+
   test("puts together events split across packets", async () => {
     const whole = event({ content: "go" }, "stop").replaceAll("\n", "\r\n");
     const { result } = await run(() => trickle([...whole], 0, true));
