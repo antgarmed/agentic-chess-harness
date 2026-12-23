@@ -66,7 +66,7 @@ export function toolResult(
     return JSON.stringify({
       status: result.status,
       san: result.san,
-      note: "Your turn is over. Don't call any tool; you may add a short comment.",
+      note: "Your turn is over. Don't call any tool until your next turn; you may add a short comment.",
     });
   }
   return JSON.stringify({
