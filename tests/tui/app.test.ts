@@ -30,6 +30,23 @@ async function send(text: string) {
 const shows = (text: string) => setup.waitForFrame((frame) => frame.includes(text));
 
 describe("app", () => {
+  test("says once that the game is not being saved", async () => {
+    setup = await createTestRenderer({ width: 90, height: 24 });
+    mountApp(setup.renderer, {
+      title: "test",
+      newSession: createSessionFactory({
+        provider: createDemoProvider(),
+        model: "m",
+        maxIllegalAttempts: 3,
+        // A file where the folder should be.
+        record: { directory: import.meta.path, version: "0", connection: {} },
+      }),
+    });
+    await send("e4");
+    const frame = await shows("I am the offline mock");
+    expect(frame.split("no longer being saved")).toHaveLength(2);
+  });
+
   test("plays a turn against the offline mock and starts over", async () => {
     await open(createDemoProvider());
     await shows("Your move");

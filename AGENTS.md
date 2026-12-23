@@ -43,7 +43,7 @@ Pragmatic SOLID. The core doesn't depend on the user interface or the model prov
 - `src/core` holds the rules, the match and the player contract. It imports only its own files and
   `chess.js`, and uses no Bun API. `tests/core/boundaries.test.ts` checks this.
 - `src/llm` holds the provider port, its adapters and the model player, `src/config` the settings
-  file, and `src/tui` the terminal interface. `src/session.ts` and `src/main.ts` wire them.
+  file, `src/record` the game files, and `src/tui` the terminal interface. `src/session.ts` and `src/main.ts` wire them.
 - Dependencies point towards the core, never out of it.
 - chess.js types don't leave the core.
 - Don't add an interface or abstraction for a feature that doesn't exist yet.

@@ -66,6 +66,7 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   let beatAt = 0;
   /** Attempts the model had left after its last rejection. */
   let attemptsLeft: number | undefined;
+  let warned: boolean;
 
   function statusText(): string {
     const { game, thinking, activity, error } = session.match.snapshot();
@@ -100,6 +101,11 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     if (small) {
       status.content = `Enlarge the terminal to ${MIN_WIDTH}x${MIN_HEIGHT} or more.`;
       return;
+    }
+    const unsaved = session.recordingError();
+    if (unsaved && !warned) {
+      warned = true;
+      lines.push(`! This game is no longer being saved: ${unsaved.message}`);
     }
     board.content = boardText(session.match.snapshot().game.fen);
     log.content = lines.join("\n");
@@ -138,6 +144,7 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     lines = [];
     notice = undefined;
     modelRejections = 0;
+    warned = false;
     session.match.subscribe(onEvent);
     session.match.start();
     draw();
