@@ -47,11 +47,27 @@ describe("parse", () => {
     ["a key in the file", `${base}api_key = "sk-1"`, /Unknown key "api_key"/],
     ["a zero timeout", `${base}timeout_seconds = 0`, /timeout_seconds/],
     ["a huge timeout", `${base}timeout_seconds = 9999999`, /timeout_seconds/],
+    ["a key as the variable name", `${base}api_key_env = "sk-proj-1"`, /name of an environment/],
+    ["a query in the URL", base.replace("/v1", "/v1?key=1"), /query/],
+    ["a fragment in the URL", base.replace("/v1", "/v1#x"), /fragment/],
     ["a typo", `${base}[game.rule]`, /Unknown key "rule"/],
   ])("rejects %s", (_, text, message) => {
     expect(() => parseConfig(text)).toThrow(ConfigError);
     expect(() => parseConfig(text)).toThrow(message);
   });
+});
+
+test("does not echo what may be a key", () => {
+  for (const line of ["api_key_env = sk-abc123", 'api_key_env = "sk-abc123"']) {
+    let message = "";
+    try {
+      parseConfig(`${base}${line}`);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).not.toBe("");
+    expect(message).not.toContain("sk-abc123");
+  }
 });
 
 describe("load", () => {

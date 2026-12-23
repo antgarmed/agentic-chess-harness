@@ -80,7 +80,8 @@ export function parseConfig(text: string): Config {
   try {
     parsed = Bun.TOML.parse(text);
   } catch (cause) {
-    throw new ConfigError(`Invalid TOML: ${(cause as Error).message}`, { cause });
+    // The parser's message can quote the line, and someone may have pasted a key there.
+    throw new ConfigError("Invalid TOML. Check quotes, brackets and repeated keys", { cause });
   }
   const root = table(parsed, "the file", ["defaults", "providers", "game"]);
   const defaults = table(root["defaults"], "[defaults]", ["provider", "model"]);
@@ -97,12 +98,15 @@ export function parseConfig(text: string): Config {
   if (requiredString(provider, "type", section) !== "openai-compatible") {
     throw new ConfigError(`${section} type must be "openai-compatible"`);
   }
-  const baseUrl = requiredString(provider, "base_url", section);
+  const baseUrl = requiredString(provider, "base_url", section).trim();
   if (!/^https?:\/\//.test(baseUrl) || !URL.canParse(baseUrl)) {
     throw new ConfigError(`${section} base_url must be an http or https URL`);
   }
   // Credentials in the URL would be shown in errors and saved with the settings.
   const { username, password } = new URL(baseUrl);
+  if (/[?#]/.test(baseUrl)) {
+    throw new ConfigError(`${section} base_url must not have a query or a fragment`);
+  }
   if (username || password) {
     throw new ConfigError(`${section} base_url must not contain credentials; use api_key_env`);
   }
@@ -110,6 +114,10 @@ export function parseConfig(text: string): Config {
     provider["api_key_env"] === undefined
       ? undefined
       : requiredString(provider, "api_key_env", section);
+  // The value is not echoed: it may be the key itself.
+  if (apiKeyEnv !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(apiKeyEnv)) {
+    throw new ConfigError(`${section} api_key_env must be the name of an environment variable`);
+  }
 
   const game = root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules"]);
   const rules =

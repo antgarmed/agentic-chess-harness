@@ -47,6 +47,8 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
             }),
           }),
           signal: AbortSignal.any([signal, timeout]),
+          // Turns off the limit of about 300 s that Bun adds, so only `timeoutMs` applies.
+          ...({ timeout: false } as object),
         });
         status = response.status;
         body = await response.text();
@@ -59,7 +61,7 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
         throw new ProviderError("network", redact(`Cannot reach ${url}: ${detail}`));
       }
       if (status < 200 || status >= 300) throw httpError(status, redact(body));
-      return parseResponse(body);
+      return parseResponse(body, redact);
     },
   };
 }
@@ -72,12 +74,26 @@ function toWireMessage(message: Message): Record<string, unknown> {
   const calls = message.toolCalls.map((call) => ({
     id: call.id,
     type: "function",
-    function: { name: call.name, arguments: call.arguments },
+    function: { name: wireName(call.name), arguments: wireArguments(call.arguments) },
   }));
   // An empty `tool_calls` list is rejected, and so is `null` content without calls.
   return calls.length > 0
     ? { role: "assistant", content: message.content ?? null, tool_calls: calls }
     : { role: "assistant", content: message.content ?? "" };
+}
+
+// Servers refuse a whole conversation over one malformed call of the model, on every later request.
+// The tool result already tells the model what was wrong.
+function wireName(name: string): string {
+  return name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "unknown";
+}
+
+function wireArguments(args: string): string {
+  try {
+    return asRecord(JSON.parse(args)) ? args : "{}";
+  } catch {
+    return "{}";
+  }
 }
 
 function httpError(status: number, body: string): ProviderError {
@@ -97,7 +113,7 @@ function httpError(status: number, body: string): ProviderError {
 }
 
 /** Checks the parts that are used, as compatible servers differ in the rest. */
-function parseResponse(body: string): ModelResponse {
+function parseResponse(body: string, redact: (text: string) => string): ModelResponse {
   let data: Record<string, unknown> | undefined;
   try {
     data = asRecord(JSON.parse(body));
@@ -106,6 +122,13 @@ function parseResponse(body: string): ModelResponse {
   }
   const choices = data?.["choices"];
   const choice = asRecord(Array.isArray(choices) ? choices[0] : undefined);
+  // Some servers report an upstream failure inside a successful answer. It is not the model's.
+  const failure = data?.["error"] ?? choice?.["error"];
+  if (failure || choice?.["finish_reason"] === "error") {
+    const detail = asRecord(failure)?.["message"];
+    const why = typeof detail === "string" ? detail : "no details";
+    throw new ProviderError("bad_response", `The server failed: ${redact(why).slice(0, 300)}`);
+  }
   const message = asRecord(choice?.["message"]);
   if (!message) throw new ProviderError("bad_response", "The answer has no message");
   if (choice?.["finish_reason"] === "length") {

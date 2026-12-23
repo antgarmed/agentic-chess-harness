@@ -74,6 +74,34 @@ describe("request", () => {
     });
   });
 
+  test("never resends a call that a server would refuse", async () => {
+    let sent = "";
+    const { made } = provider((init) => {
+      sent = init.body as string;
+      return answer({ content: "" });
+    });
+    const calls = ['{"move":', "", "[1]", '"e5"'].map((args, id) => ({
+      id: String(id),
+      name: id === 0 ? "functions.play_move" : "",
+      arguments: args,
+    }));
+    await made.complete(
+      { ...request, messages: [{ role: "assistant", toolCalls: calls }] },
+      new AbortController().signal,
+    );
+    const body = JSON.parse(sent) as {
+      messages: { tool_calls: { function: { name: string; arguments: string } }[] }[];
+    };
+    const functions = body.messages[0]?.tool_calls.map((call) => call.function) ?? [];
+    expect(functions.map((fn) => fn.arguments)).toEqual(["{}", "{}", "{}", "{}"]);
+    expect(functions.map((fn) => fn.name)).toEqual([
+      "functions_play_move",
+      "unknown",
+      "unknown",
+      "unknown",
+    ]);
+  });
+
   test("sends no authorization without a key", async () => {
     let headers: unknown;
     const { made } = provider((init) => {
@@ -120,6 +148,24 @@ describe("response", () => {
     expect(
       await complete(made).catch((error: ProviderError) => [error.code, error.message]),
     ).toEqual([code, `HTTP ${status}: why`]);
+  });
+
+  test.each([
+    { error: { message: "upstream secret down" } },
+    { choices: [{ finish_reason: "error", error: { message: "upstream secret down" } }] },
+    { choices: [{ finish_reason: "error", message: { content: "" } }] },
+  ])("treats a failure inside a successful answer as technical", async (body) => {
+    const { made } = provider(() => Response.json(body), "secret");
+    const error = await complete(made).catch((thrown: ProviderError) => thrown);
+    expect(error).toBeInstanceOf(ProviderError);
+    expect((error as ProviderError).message).not.toContain("secret");
+  });
+
+  test("keeps the key out of network errors", async () => {
+    const { made } = provider(() => Promise.reject(new Error("bad header secret")), "secret");
+    const error = await complete(made).catch((thrown: Error) => thrown.message);
+    expect(error).toContain("[redacted]");
+    expect(error).not.toContain("secret");
   });
 
   test("keeps the key out of error messages", async () => {

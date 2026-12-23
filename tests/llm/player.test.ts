@@ -10,6 +10,7 @@ import {
   createMockProvider,
   ProviderError,
   type Message,
+  type ModelProvider,
   type ModelResponse,
   type ScriptStep,
 } from "../../src/llm/index.ts";
@@ -123,6 +124,40 @@ describe("conversation", () => {
     expect(roles(sent)).toBe("system user assistant tool tool user");
     expect(content(sent[4])).toMatchObject({ reason: "turn_over" });
     expect(match.snapshot().game.history).toHaveLength(4);
+  });
+});
+
+describe("cancellation", () => {
+  test("resigning aborts the request, and a late answer changes nothing", async () => {
+    let signal: AbortSignal | undefined;
+    let answer: (response: ModelResponse) => void = () => {};
+    const provider: ModelProvider = {
+      complete(_, given) {
+        signal = given;
+        // Ignores the abort on purpose, like an answer that was already on its way.
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      },
+    };
+    const human = createHumanPlayer();
+    const match = createMatch(createGame(), {
+      white: human,
+      black: createLlmPlayer({ provider, model: "m" }),
+    });
+    const events: MatchEvent[] = [];
+    match.subscribe((event) => events.push(event));
+    match.start();
+    human.submit("e4");
+    await flush();
+    match.resign("white");
+    expect(signal?.aborted).toBe(true);
+    const seen = events.length;
+
+    answer({ text: "too late", ...move("e5") });
+    await flush();
+    expect(events).toHaveLength(seen);
+    expect(match.snapshot().game.history).toHaveLength(1);
   });
 });
 
