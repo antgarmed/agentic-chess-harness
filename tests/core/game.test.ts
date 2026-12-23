@@ -1,0 +1,118 @@
+import { describe, expect, test } from "bun:test";
+import { createGame, type Game } from "../../src/core/index.ts";
+
+function play(game: Game, moves: string): void {
+  for (const move of moves.split(" ")) {
+    expect(game.submitMove(move).status).toBe("accepted");
+  }
+}
+
+describe("moves", () => {
+  test("starts ready and becomes active with the first accepted move", () => {
+    const game = createGame();
+    expect(game.snapshot()).toMatchObject({ status: "ready", turn: "white", history: [] });
+
+    expect(game.submitMove("e4")).toEqual({ status: "accepted", san: "e4", uci: "e2e4" });
+    expect(game.snapshot()).toMatchObject({ status: "active", turn: "black" });
+  });
+
+  test("accepts SAN with or without marks, UCI and zeros for castling", () => {
+    const game = createGame();
+    play(game, "e2e4 e5 Nf3! Nc6 Bc4 Bc5 0-0 g8f6");
+    expect(game.snapshot().history.map((move) => move.san)).toEqual(
+      "e4 e5 Nf3 Nc6 Bc4 Bc5 O-O Nf6".split(" "),
+    );
+  });
+
+  test.each(["e5", "Ke2", "--", "", "I play e2e4", "e2-e4", "Pe4", "e2e4q"])(
+    "rejects %p without changing the position",
+    (move) => {
+      const game = createGame();
+      const { fen } = game.snapshot();
+      expect(game.submitMove(move)).toMatchObject({ status: "rejected", reason: "illegal_move" });
+      expect(game.snapshot()).toMatchObject({ fen, status: "ready", illegalAttempts: 1 });
+    },
+  );
+
+  test("rejects an ambiguous move", () => {
+    const game = createGame({ fen: "4k3/8/8/8/8/8/4K3/1N3N2 w - - 0 1" });
+    expect(game.submitMove("Nd2")).toMatchObject({ reason: "illegal_move" });
+    expect(game.submitMove("Nbd2")).toMatchObject({ status: "accepted" });
+  });
+
+  test.each(["e7e8", "e8"])("requires the promotion piece in %p", (move) => {
+    const game = createGame({ fen: "8/4P3/8/8/8/2k5/8/4K3 w - - 0 1" });
+    expect(game.submitMove(move)).toMatchObject({ reason: "promotion_required" });
+  });
+
+  test.each(["e7e8q", "e7e8Q", "e8=Q", "e8Q"])("promotes with %p", (move) => {
+    const game = createGame({ fen: "8/4P3/8/8/8/2k5/8/4K3 w - - 0 1" });
+    expect(game.submitMove(move)).toMatchObject({ status: "accepted", uci: "e7e8q" });
+  });
+});
+
+describe("illegal attempts", () => {
+  test("forfeits the limited side on the last attempt", () => {
+    const game = createGame({ maxIllegalAttempts: { white: 3 } });
+    expect(game.submitMove("e5")).toMatchObject({ attemptsLeft: 2 });
+    expect(game.miss()).toMatchObject({ reason: "no_move", attemptsLeft: 1 });
+    expect(game.submitMove("e5")).toMatchObject({ attemptsLeft: 0 });
+    expect(game.snapshot()).toMatchObject({
+      status: "finished",
+      outcome: { kind: "illegal_attempts", winner: "black" },
+    });
+    expect(game.submitMove("e4")).toEqual({ status: "rejected", reason: "turn_over" });
+  });
+
+  test("resets the count after a legal move and leaves the other side unlimited", () => {
+    const game = createGame({ maxIllegalAttempts: { black: 2 } });
+    for (let i = 0; i < 5; i++) expect(game.submitMove("e5")).not.toHaveProperty("attemptsLeft");
+    play(game, "e4");
+    game.submitMove("e4");
+    play(game, "e5 Nf3");
+    expect(game.submitMove("e4")).toMatchObject({ attemptsLeft: 1 });
+  });
+
+  test("refuses a limit that is not a positive integer", () => {
+    expect(() => createGame({ maxIllegalAttempts: { white: 0 } })).toThrow(RangeError);
+  });
+});
+
+describe("outcomes", () => {
+  test("checkmate", () => {
+    const game = createGame();
+    play(game, "f3 e5 g4 Qh4");
+    expect(game.snapshot().outcome).toEqual({ kind: "checkmate", winner: "black" });
+  });
+
+  test.each([
+    ["stalemate", "7k/8/5K2/8/8/8/8/6Q1 w - - 0 1", "Qg6"],
+    ["insufficient_material", "4k3/8/8/8/8/8/3p4/4K3 w - - 0 1", "Kxd2"],
+    ["fifty_moves", "4k3/8/8/8/8/8/8/R3K3 w - - 99 80", "Ra2"],
+  ] as const)("draw by %s", (reason, fen, move) => {
+    const game = createGame({ fen });
+    play(game, move);
+    expect(game.snapshot().outcome).toEqual({ kind: "draw", reason });
+  });
+
+  test("draw by threefold repetition", () => {
+    const game = createGame();
+    play(game, "Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1");
+    expect(game.snapshot().status).toBe("active");
+    play(game, "Ng8");
+    expect(game.snapshot().outcome).toEqual({ kind: "draw", reason: "threefold_repetition" });
+  });
+
+  test("checkmate beats the fifty move rule", () => {
+    const game = createGame({ fen: "7k/8/6K1/8/8/8/8/R7 w - - 99 80" });
+    play(game, "Ra8");
+    expect(game.snapshot().outcome).toEqual({ kind: "checkmate", winner: "white" });
+  });
+
+  test("resignation, only once", () => {
+    const game = createGame();
+    game.resign("white");
+    game.resign("black");
+    expect(game.snapshot().outcome).toEqual({ kind: "resignation", winner: "black" });
+  });
+});
