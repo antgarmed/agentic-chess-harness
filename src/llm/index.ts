@@ -1,3 +1,4 @@
+export * from "./demo.ts";
 export * from "./google.ts";
 export * from "./mock.ts";
 export * from "./openai.ts";

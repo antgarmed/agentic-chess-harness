@@ -1,0 +1,40 @@
+import { createGame, createHumanPlayer, createMatch } from "./core/index.ts";
+import { createLlmPlayer, type ModelProvider } from "./llm/index.ts";
+import type { Session, TokenUsage } from "./tui/session.ts";
+
+/** What the games of one run are played with. */
+export interface SessionSettings {
+  /** Connection to the model that plays black. */
+  provider: ModelProvider;
+  /** Model identifier. */
+  model: string;
+  /** Rejected attempts in one turn that make the model forfeit. The user has no limit. */
+  maxIllegalAttempts: number;
+}
+
+/** Wires a new game for each call: the user as white against the model as black. */
+export function createSessionFactory(settings: SessionSettings): () => Session {
+  return () => {
+    let usage: TokenUsage | undefined;
+    const provider: ModelProvider = {
+      async complete(request, signal) {
+        const response = await settings.provider.complete(request, signal);
+        if (response.usage) {
+          usage = {
+            inputTokens: (usage?.inputTokens ?? 0) + response.usage.inputTokens,
+            outputTokens: (usage?.outputTokens ?? 0) + response.usage.outputTokens,
+          };
+        }
+        return response;
+      },
+    };
+    const human = createHumanPlayer();
+    const game = createGame({ maxIllegalAttempts: { black: settings.maxIllegalAttempts } });
+    const black = createLlmPlayer({ provider, model: settings.model });
+    return {
+      match: createMatch(game, { white: human, black }),
+      human,
+      usage: () => usage,
+    };
+  };
+}

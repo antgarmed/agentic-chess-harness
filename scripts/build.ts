@@ -1,4 +1,4 @@
-/** Builds the TUI spike for the current platform, with and without AOT. */
+/** Builds the AOT-compiled executable, `dist/ach`, for the current platform. */
 import { $ } from "bun";
 
 // OpenTUI lists a native package per platform and libc. Only the current one is installed,
@@ -18,9 +18,4 @@ const externals = targets
   .filter((target) => target !== current)
   .flatMap((target) => ["--external", `@opentui/core-${target}`]);
 
-for (const [flags, outfile] of [
-  [["--aot"], "dist/spike-aot"],
-  [[], "dist/spike-jit"],
-] as const) {
-  await $`${process.execPath} build --compile ${flags} ${externals} spikes/aot-tui/main.ts --outfile ${outfile}`;
-}
+await $`${process.execPath} build --compile --aot ${externals} src/main.ts --outfile dist/ach`;
