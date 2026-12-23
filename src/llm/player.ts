@@ -1,0 +1,85 @@
+import type { MoveResult, Player, Turn } from "../core/index.ts";
+import { noticeMessage, PLAY_MOVE, systemPrompt, toolResult, turnMessage } from "./prompt.ts";
+import type { Message, ModelProvider, ToolCall } from "./provider.ts";
+
+/** What a model player plays with. */
+export interface LlmPlayerOptions {
+  /** Connection to the model. */
+  provider: ModelProvider;
+  /** Model identifier, as the provider names it. */
+  model: string;
+}
+
+/**
+ * A player backed by a model. It keeps one conversation for the whole game, so use a new player for
+ * each game. The side it plays needs an illegal attempt limit, or a model that never moves would
+ * be asked forever.
+ */
+export function createLlmPlayer({ provider, model }: LlmPlayerOptions): Player {
+  const messages: Message[] = [];
+  /** History length of the last announced turn, so that a retry does not announce it again. */
+  let announced: number | undefined;
+
+  return {
+    async takeTurn(turn, signal) {
+      const start = turn.snapshot;
+      if (messages.length === 0) {
+        messages.push({ role: "system", content: systemPrompt(start.turn) });
+      }
+      if (announced !== start.history.length) {
+        announced = start.history.length;
+        messages.push({ role: "user", content: turnMessage(start) });
+      }
+
+      while (!turn.over) {
+        const reply = await provider.complete({ model, messages, tools: [PLAY_MOVE] }, signal);
+        signal.throwIfAborted();
+        if (reply.text) turn.comment(reply.text);
+        // Appended together, so the conversation never holds a call without its result.
+        messages.push(
+          {
+            role: "assistant",
+            ...(reply.text !== undefined && { content: reply.text }),
+            toolCalls: reply.toolCalls,
+          },
+          ...reply.toolCalls.map((call) => run(call, turn)),
+        );
+
+        if (reply.toolCalls.length === 0) {
+          // A reply without calls after the move is the closing comment.
+          if (turn.moved || turn.over) return;
+          const missed = turn.miss();
+          if (turn.over) return;
+          const left = missed.status === "rejected" ? missed.attemptsLeft : undefined;
+          messages.push({ role: "user", content: noticeMessage(turn.snapshot, left) });
+        }
+      }
+    },
+  };
+}
+
+/** Runs one call. Calls that cannot be read count as an attempt, like an illegal move. */
+function run(call: ToolCall, turn: Turn): Message {
+  const move = call.name === PLAY_MOVE.name ? readMove(call.arguments) : undefined;
+  let result: MoveResult | { status: "rejected"; reason: string; attemptsLeft?: number };
+  if (move !== undefined) {
+    result = turn.play(move);
+  } else {
+    const missed = turn.miss();
+    result =
+      missed.status === "rejected" && missed.reason === "no_move"
+        ? { ...missed, reason: call.name === PLAY_MOVE.name ? "bad_arguments" : "unknown_tool" }
+        : missed;
+  }
+  return { role: "tool", toolCallId: call.id, content: toolResult(result, turn.snapshot) };
+}
+
+function readMove(args: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(args);
+    if (typeof parsed !== "object" || parsed === null || !("move" in parsed)) return undefined;
+    return typeof parsed.move === "string" ? parsed.move : undefined;
+  } catch {
+    return undefined;
+  }
+}

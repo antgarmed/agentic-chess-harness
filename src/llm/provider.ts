@@ -1,0 +1,72 @@
+/** A tool the model may call. It says nothing about chess: the caller defines it. */
+export interface ToolDefinition {
+  /** Name the model uses to call it. */
+  name: string;
+  /** What it does, written for the model. */
+  description: string;
+  /** JSON Schema of its arguments. */
+  parameters: Record<string, unknown>;
+}
+
+/** A call the model asked for. */
+export interface ToolCall {
+  /** Links the call to its result. */
+  id: string;
+  /** Tool being called. It may not exist. */
+  name: string;
+  /** Arguments as the model wrote them, expected to be JSON but not checked. */
+  arguments: string;
+}
+
+/** One entry of a conversation. */
+export type Message =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content?: string; toolCalls: readonly ToolCall[] }
+  | { role: "tool"; toolCallId: string; content: string };
+
+/** Everything sent to the model. Providers keep no state between requests. */
+export interface ModelRequest {
+  /** Model identifier, as the provider names it. */
+  model: string;
+  /** The whole conversation, oldest first. Every tool call is followed by its result. */
+  messages: readonly Message[];
+  /** Tools the model may call. */
+  tools: readonly ToolDefinition[];
+}
+
+/** What the model answered. */
+export interface ModelResponse {
+  /** Free text, absent when there is none. */
+  text?: string;
+  /** Tools to run, in order. */
+  toolCalls: ToolCall[];
+  /** Tokens spent, when the provider reports them. */
+  usage?: { inputTokens: number; outputTokens: number };
+}
+
+/** A connection to a model. */
+export interface ModelProvider {
+  /**
+   * Asks the model for its next message.
+   *
+   * @throws {@link ProviderError} When no usable answer arrives.
+   * @throws The reason of `signal` when it aborts.
+   */
+  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelResponse>;
+}
+
+/** Kind of technical failure. None of them counts against the model. */
+export type ProviderErrorCode = "auth" | "rate_limit" | "timeout" | "network" | "bad_response";
+
+/** A technical failure of the provider, with a message fit to show to the user. */
+export class ProviderError extends Error {
+  override readonly name = "ProviderError";
+  /** What kind of failure it was. */
+  readonly code: ProviderErrorCode;
+
+  /** Creates the error. `message` must never contain credentials. */
+  constructor(code: ProviderErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.code = code;
+  }
+}

@@ -1,0 +1,93 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  ConfigError,
+  EXAMPLE_CONFIG,
+  loadConfig,
+  parseConfig,
+  readApiKey,
+} from "../../src/config/index.ts";
+
+const base = `
+[defaults]
+provider = "p"
+model = "m"
+[providers.p]
+type = "openai-compatible"
+base_url = "http://localhost/v1"
+`;
+
+describe("parse", () => {
+  test("reads the example", () => {
+    expect(parseConfig(EXAMPLE_CONFIG)).toEqual({
+      provider: { name: "local", baseUrl: "http://localhost:11434/v1", timeoutMs: 120_000 },
+      model: "qwen3:8b",
+      maxIllegalAttempts: 3,
+    });
+  });
+
+  test("reads the optional settings", () => {
+    const config = parseConfig(
+      `${base}api_key_env = "KEY"\ntimeout_seconds = 5\n[game.rules]\nmax_illegal_move_attempts_per_turn = 1`,
+    );
+    expect(config.provider).toMatchObject({ apiKeyEnv: "KEY", timeoutMs: 5000 });
+    expect(config.maxIllegalAttempts).toBe(1);
+  });
+
+  test.each([
+    ["a syntax error", "[defaults", /Invalid TOML/],
+    ["no defaults", "", /\[defaults\]/],
+    ["a missing provider", base.replace('provider = "p"', 'provider = "x"'), /providers\.x/],
+    ["no model", base.replace('model = "m"', ""), /"model"/],
+    ["another type", base.replace("openai-compatible", "other"), /type/],
+    ["a bad URL", base.replace("http://localhost/v1", "localhost:11434"), /base_url/],
+    ["credentials in the URL", base.replace("//localhost", "//u:pw@localhost"), /credentials/],
+    ["a key in the file", `${base}api_key = "sk-1"`, /Unknown key "api_key"/],
+    ["a zero timeout", `${base}timeout_seconds = 0`, /timeout_seconds/],
+    ["a huge timeout", `${base}timeout_seconds = 9999999`, /timeout_seconds/],
+    ["a key as the variable name", `${base}api_key_env = "sk-proj-1"`, /name of an environment/],
+    ["a query in the URL", base.replace("/v1", "/v1?key=1"), /query/],
+    ["a fragment in the URL", base.replace("/v1", "/v1#x"), /fragment/],
+    ["a typo", `${base}[game.rule]`, /Unknown key "rule"/],
+  ])("rejects %s", (_, text, message) => {
+    expect(() => parseConfig(text)).toThrow(ConfigError);
+    expect(() => parseConfig(text)).toThrow(message);
+  });
+});
+
+test("does not echo what may be a key", () => {
+  for (const line of ["api_key_env = sk-abc123", 'api_key_env = "sk-abc123"']) {
+    let message = "";
+    try {
+      parseConfig(`${base}${line}`);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).not.toBe("");
+    expect(message).not.toContain("sk-abc123");
+  }
+});
+
+describe("load", () => {
+  test("returns nothing without a file, and names the file in errors", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ach-"));
+    const path = join(dir, "config.toml");
+    expect(await loadConfig(path)).toBeUndefined();
+    await Bun.write(path, "nope = 1");
+    expect(await loadConfig(path).catch((error: Error) => error.message)).toContain(path);
+    await Bun.write(path, base);
+    expect((await loadConfig(path))?.model).toBe("m");
+    await rm(dir, { recursive: true });
+  });
+});
+
+describe("API key", () => {
+  test("comes from the named variable", () => {
+    const config = parseConfig(`${base}api_key_env = "KEY"`);
+    expect(readApiKey(config, { KEY: "s" })).toBe("s");
+    expect(() => readApiKey(config, {})).toThrow(ConfigError);
+    expect(readApiKey(parseConfig(base), {})).toBeUndefined();
+  });
+});
