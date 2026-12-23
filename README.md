@@ -35,8 +35,9 @@ the server reports them.
 
 ## Configuration
 
-Settings are read from `~/.ach/config.toml`. Any server with the OpenAI Chat Completions API and
-tool calling works. Unknown keys are errors (providers you don't use are not checked).
+Settings are read from `~/.ach/config.toml`. There are two provider types: `openai-compatible`, for
+any server with the OpenAI Chat Completions API and tool calling, and `google`, for the Gemini API of
+Google AI Studio. Unknown keys are errors (providers you don't use are not checked).
 
 ```toml
 [defaults]
@@ -49,12 +50,22 @@ base_url = "http://localhost:11434/v1"
 # Name of the environment variable that holds the key, if the server needs one.
 # api_key_env = "OPENAI_API_KEY"
 # timeout_seconds = 120
+# Send the model's reasoning back to it. Some models need it to use tools.
+# Turn it off if the server rejects reasoning_content.
+# preserve_reasoning = true
+
+# Google AI Studio. Set provider = "google" above to use it.
+# [providers.google]
+# type = "google"
+# api_key_env = "GEMINI_API_KEY"
 
 [game.rules]
 max_illegal_move_attempts_per_turn = 3
 ```
 
 The API key never goes in the file: `api_key_env` names the environment variable that has it.
+`google` requires it and needs no `base_url`. For Gemma models, Google's SDK sends the system prompt
+at the start of the first user message.
 
 The model loses the game after `max_illegal_move_attempts_per_turn` rejected attempts in one turn.
 You have no limit. Technical errors (network, rate limits, credentials) never count: they pause

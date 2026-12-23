@@ -21,7 +21,13 @@ export interface ToolCall {
 /** One entry of a conversation. */
 export type Message =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content?: string; toolCalls: readonly ToolCall[] }
+  | {
+      role: "assistant";
+      content?: string;
+      toolCalls: readonly ToolCall[];
+      /** The `providerData` of the response this message records. */
+      providerData?: unknown;
+    }
   | { role: "tool"; toolCallId: string; content: string };
 
 /** Everything sent to the model. Providers keep no state between requests. */
@@ -40,6 +46,11 @@ export interface ModelResponse {
   text?: string;
   /** Tools to run, in order. */
   toolCalls: ToolCall[];
+  /**
+   * What the provider needs to send this answer back, such as reasoning or signatures. Only the
+   * provider that made it reads it: callers keep it with the message, untouched.
+   */
+  providerData?: unknown;
   /** Tokens spent, when the provider reports them. */
   usage?: { inputTokens: number; outputTokens: number };
 }

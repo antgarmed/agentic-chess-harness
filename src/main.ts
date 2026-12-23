@@ -8,7 +8,8 @@ import {
   loadConfig,
   readApiKey,
 } from "./config/index.ts";
-import { createDemoProvider, createOpenAiCompatibleProvider } from "./llm/index.ts";
+import { createConfiguredProvider } from "./connect.ts";
+import { createDemoProvider } from "./llm/index.ts";
 import { createSessionFactory } from "./session.ts";
 import { mountApp, type AppOptions } from "./tui/app.ts";
 
@@ -33,12 +34,7 @@ const mockOptions: AppOptions = {
 async function configuredOptions(): Promise<AppOptions | undefined> {
   const config = await loadConfig();
   if (!config) return undefined;
-  const apiKey = readApiKey(config);
-  const provider = createOpenAiCompatibleProvider({
-    baseUrl: config.provider.baseUrl,
-    timeoutMs: config.provider.timeoutMs,
-    ...(apiKey !== undefined && { apiKey }),
-  });
+  const provider = createConfiguredProvider(config.provider, readApiKey(config));
   return {
     title: `Agentic Chess Harness · ${config.model} (${config.provider.name})`,
     newSession: createSessionFactory({

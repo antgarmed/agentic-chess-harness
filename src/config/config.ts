@@ -1,19 +1,35 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+/** Settings of one connection to a model. */
+export type ProviderConfig = {
+  /** Its name in the file. */
+  name: string;
+  /** Environment variable with the API key, when the provider needs one. */
+  apiKeyEnv?: string;
+  /** Limit for one request. */
+  timeoutMs: number;
+  /** Whether the reasoning of the model is sent back to it. */
+  preserveReasoning: boolean;
+} & (
+  | {
+      /** Any server with the OpenAI Chat Completions API. */
+      type: "openai-compatible";
+      /** URL of the API, up to the version. */
+      baseUrl: string;
+    }
+  | {
+      /** The Gemini API of Google AI Studio. */
+      type: "google";
+      /** Replaces the public API, up to the version. */
+      baseUrl?: string;
+    }
+);
+
 /** Effective settings. Holds no secrets, so it can be shown or saved. */
 export interface Config {
   /** The provider named by `defaults.provider`. */
-  provider: {
-    /** Its name in the file. */
-    name: string;
-    /** URL of the Chat Completions API, up to the version. */
-    baseUrl: string;
-    /** Environment variable with the API key, when the provider needs one. */
-    apiKeyEnv?: string;
-    /** Limit for one request. */
-    timeoutMs: number;
-  };
+  provider: ProviderConfig;
   /** Model that plays. */
   model: string;
   /** Rejected attempts in one turn that make the model forfeit. */
@@ -36,6 +52,14 @@ base_url = "http://localhost:11434/v1"
 # Name of the environment variable that holds the key, if the server needs one.
 # api_key_env = "OPENAI_API_KEY"
 # timeout_seconds = 120
+# Send the model's reasoning back to it. Some models need it to use tools.
+# Turn it off if the server rejects reasoning_content.
+# preserve_reasoning = true
+
+# Google AI Studio. Set provider = "google" above to use it.
+# [providers.google]
+# type = "google"
+# api_key_env = "GEMINI_API_KEY"
 
 [game.rules]
 max_illegal_move_attempts_per_turn = 3
@@ -94,22 +118,17 @@ export function parseConfig(text: string): Config {
     "base_url",
     "api_key_env",
     "timeout_seconds",
+    "preserve_reasoning",
   ]);
-  if (requiredString(provider, "type", section) !== "openai-compatible") {
-    throw new ConfigError(`${section} type must be "openai-compatible"`);
+  const type = requiredString(provider, "type", section);
+  if (type !== "openai-compatible" && type !== "google") {
+    throw new ConfigError(`${section} type must be "openai-compatible" or "google"`);
   }
-  const baseUrl = requiredString(provider, "base_url", section).trim();
-  if (!/^https?:\/\//.test(baseUrl) || !URL.canParse(baseUrl)) {
-    throw new ConfigError(`${section} base_url must be an http or https URL`);
-  }
-  // Credentials in the URL would be shown in errors and saved with the settings.
-  const { username, password } = new URL(baseUrl);
-  if (/[?#]/.test(baseUrl)) {
-    throw new ConfigError(`${section} base_url must not have a query or a fragment`);
-  }
-  if (username || password) {
-    throw new ConfigError(`${section} base_url must not contain credentials; use api_key_env`);
-  }
+  // Google has a public address, so there it is only for proxies.
+  const baseUrl =
+    type === "google" && provider["base_url"] === undefined
+      ? undefined
+      : readBaseUrl(provider, section);
   const apiKeyEnv =
     provider["api_key_env"] === undefined
       ? undefined
@@ -119,6 +138,21 @@ export function parseConfig(text: string): Config {
     throw new ConfigError(`${section} api_key_env must be the name of an environment variable`);
   }
 
+  if (type === "google" && apiKeyEnv === undefined) {
+    throw new ConfigError(`${section} needs "api_key_env"`);
+  }
+  const preserveReasoning = provider["preserve_reasoning"] ?? true;
+  if (typeof preserveReasoning !== "boolean") {
+    throw new ConfigError(`${section} "preserve_reasoning" must be true or false`);
+  }
+  const connection = {
+    name,
+    ...(apiKeyEnv !== undefined && { apiKeyEnv }),
+    // Local models can take minutes.
+    timeoutMs: positiveInteger(provider, "timeout_seconds", section, 120, 86_400) * 1000,
+    preserveReasoning,
+  };
+
   const game = root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules"]);
   const rules =
     game["rules"] === undefined
@@ -126,13 +160,10 @@ export function parseConfig(text: string): Config {
       : table(game["rules"], "[game.rules]", ["max_illegal_move_attempts_per_turn"]);
 
   return {
-    provider: {
-      name,
-      baseUrl,
-      ...(apiKeyEnv !== undefined && { apiKeyEnv }),
-      // Local models can take minutes.
-      timeoutMs: positiveInteger(provider, "timeout_seconds", section, 120, 86_400) * 1000,
-    },
+    provider:
+      type === "google"
+        ? { ...connection, type, ...(baseUrl !== undefined && { baseUrl }) }
+        : { ...connection, type, baseUrl: baseUrl ?? readBaseUrl(provider, section) },
     model: requiredString(defaults, "model", "[defaults]"),
     maxIllegalAttempts: positiveInteger(
       rules,
@@ -162,6 +193,22 @@ export function readApiKey(
 }
 
 type Table = Record<string, unknown>;
+
+function readBaseUrl(provider: Table, section: string): string {
+  const baseUrl = requiredString(provider, "base_url", section).trim();
+  if (!/^https?:\/\//.test(baseUrl) || !URL.canParse(baseUrl)) {
+    throw new ConfigError(`${section} base_url must be an http or https URL`);
+  }
+  // Credentials in the URL would be shown in errors and saved with the settings.
+  const { username, password } = new URL(baseUrl);
+  if (/[?#]/.test(baseUrl)) {
+    throw new ConfigError(`${section} base_url must not have a query or a fragment`);
+  }
+  if (username || password) {
+    throw new ConfigError(`${section} base_url must not contain credentials; use api_key_env`);
+  }
+  return baseUrl;
+}
 
 function table(value: unknown, where: string, keys?: readonly string[]): Table {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
