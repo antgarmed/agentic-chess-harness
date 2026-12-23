@@ -97,40 +97,49 @@ export function createGame(options: GameOptions = {}): Game {
 }
 
 /**
- * Matches the input against the legal moves only. The permissive parser of chess.js is avoided on
- * purpose: it finds moves inside free text and promotes to a knight when no piece is named.
+ * Accepts any spelling of a legal move whose intent is unequivocal, and nothing else: a hint that is
+ * wrong, two possible moves or surrounding text are rejected. Only the legal moves are considered.
+ * The permissive parser of chess.js is avoided on purpose: it finds moves inside free text and
+ * promotes to a knight when no piece is named.
  */
 function findMove(legal: Move[], input: string): Move | "illegal_move" | "promotion_required" {
-  const text = input.trim();
+  // Check, mate, annotation and en passant marks add nothing, so they may be wrong or missing.
+  const text = input.trim().replace(/(\s*e\.p\.)?[+#!?.]*$/, "");
 
-  const uci = /^([a-h][1-8][a-h][1-8])([qrbnQRBN])?$/.exec(text);
-  if (uci) {
-    const [, squares = "", promotion = ""] = uci;
-    const lan = squares + promotion.toLowerCase();
-    const move = legal.find((candidate) => candidate.lan === lan);
-    if (move) return move;
-    if (legal.some((candidate) => candidate.lan.slice(0, 4) === lan)) return "promotion_required";
-    // Not UCI after all if nothing matched: fall through, as no SAN move has this shape.
+  const castle = /^[O0o]-?[O0o](-?[O0o])?$/.exec(text);
+  if (castle) {
+    const san = castle[1] ? "O-O-O" : "O-O";
+    return legal.find((move) => move.san.replace(/[+#]$/, "") === san) ?? "illegal_move";
   }
 
-  // The promotion piece may be lowercase, as in UCI.
-  const san = normalizeSan(
-    text.replace(/(?<=[18]=?)[qrbn](?=[+#]?[!?]*$)/, (p) => p.toUpperCase()),
+  // Piece, origin file and rank, capture or dash, target and promotion. A lowercase `b` is always
+  // the pawn file, never a bishop.
+  const parts = /^([KQRBNPkqrnp])?([a-h])?([1-8])?([x-])?([a-h][1-8])(?:=?([QRBNqrbn]))?$/.exec(
+    // All capitals can only be coordinates, as in `E2E4`.
+    /^([A-H][1-8]){2}[QRBN]?$/.test(text) ? text.toLowerCase() : text,
   );
-  const move = legal.find((candidate) => normalizeSan(candidate.san) === san);
-  if (move) return move;
-  const needsPiece = legal.some(
-    (candidate) => candidate.promotion && normalizeSan(candidate.san).slice(0, -1) === san,
-  );
-  return needsPiece ? "promotion_required" : "illegal_move";
-}
+  if (!parts) return "illegal_move";
+  const [, letter, file, rank, mark, to = "", promotion] = parts;
+  const piece = letter?.toLowerCase();
+  // Without a piece letter, two full squares name any piece, as in UCI.
+  const fullOrigin = file !== undefined && rank !== undefined;
 
-/** Drops check, mate and annotation marks and the optional `=`, and accepts zeros for castling. */
-function normalizeSan(san: string): string {
-  return san
-    .replace(/[+#]?[!?]*$/, "")
-    .replace(/=(?=[QRBN]$)/, "")
-    .replace(/^0-0(-0)?$/, (castle) => castle.replaceAll("0", "O"));
+  const candidates = legal.filter(
+    (move) =>
+      move.to === to &&
+      (piece ? move.piece === piece : fullOrigin || move.piece === "p") &&
+      (!file || move.from[0] === file) &&
+      (!rank || move.from[1] === rank) &&
+      // `d5` alone is a push, so a pawn capture has to say where it comes from.
+      (piece !== undefined || file !== undefined || move.from[0] === to[0]) &&
+      (mark !== "x" || move.captured !== undefined),
+  );
+  const matches = candidates.filter((move) => move.promotion === promotion?.toLowerCase());
+  const [match] = matches;
+  if (match && matches.length === 1) return match;
+  return !promotion && candidates.some((move) => move.promotion)
+    ? "promotion_required"
+    : "illegal_move";
 }
 
 function boardOutcome(chess: Chess, repetitions: number): Outcome | undefined {

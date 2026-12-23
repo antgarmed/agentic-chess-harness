@@ -24,15 +24,68 @@ describe("moves", () => {
     );
   });
 
-  test.each(["e5", "Ke2", "--", "", "I play e2e4", "e2-e4", "Pe4", "e2e4q", "=e4"])(
-    "rejects %p without changing the position",
-    (move) => {
-      const game = createGame();
-      const { fen } = game.snapshot();
-      expect(game.submitMove(move)).toMatchObject({ status: "rejected", reason: "illegal_move" });
-      expect(game.snapshot()).toMatchObject({ fen, status: "ready", illegalAttempts: 1 });
-    },
-  );
+  test.each([
+    "e5",
+    "Ke2",
+    "--",
+    "",
+    "I play e2e4",
+    "e2e4q",
+    "=e4",
+    "Nxf3",
+    "Nbf3",
+    "N2f3",
+    "Bg1f3",
+    "bf3",
+  ])("rejects %p without changing the position", (move) => {
+    const game = createGame();
+    const { fen } = game.snapshot();
+    expect(game.submitMove(move)).toMatchObject({ status: "rejected", reason: "illegal_move" });
+    expect(game.snapshot()).toMatchObject({ fen, status: "ready", illegalAttempts: 1 });
+  });
+
+  test.each([
+    "Nf3",
+    "Ngf3",
+    "N1f3",
+    "Ng1f3",
+    "Ng1-f3",
+    "g1f3",
+    "g1-f3",
+    "G1F3",
+    "nf3",
+    "Nf3+",
+    "Nf3#",
+    "Nf3.",
+    " Nf3!? ",
+  ])("reads %p as the knight move", (move) => {
+    expect(createGame().submitMove(move)).toEqual({ status: "accepted", san: "Nf3", uci: "g1f3" });
+  });
+
+  test.each(["e4", "Pe4", "e2e4", "e2-e4", "E2E4"])("reads %p as the pawn move", (move) => {
+    expect(createGame().submitMove(move)).toMatchObject({ san: "e4" });
+  });
+
+  test.each(["O-O", "0-0", "o-o", "OO", "O-O+", "e1g1", "Kg1"])("castles with %p", (move) => {
+    const game = createGame({ fen: "4k3/8/8/8/8/8/8/4K2R w K - 0 1" });
+    expect(game.submitMove(move)).toMatchObject({ san: "O-O" });
+  });
+
+  test("takes a capture without its mark, but not a pawn capture without its file", () => {
+    const fen = "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1";
+    expect(createGame({ fen }).submitMove("d5")).toMatchObject({ reason: "illegal_move" });
+    expect(createGame({ fen }).submitMove("ed5")).toMatchObject({ san: "exd5" });
+  });
+
+  test("accepts the en passant suffix", () => {
+    const game = createGame({ fen: "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1" });
+    expect(game.submitMove("exd6 e.p.")).toMatchObject({ san: "exd6" });
+  });
+
+  test("ignores a hint that a pinned twin makes redundant", () => {
+    const game = createGame({ fen: "4k3/4r3/8/8/8/8/4N3/1N2K3 w - - 0 1" });
+    expect(game.submitMove("Nbc3")).toMatchObject({ san: "Nc3" });
+  });
 
   test("rejects an ambiguous move", () => {
     const game = createGame({ fen: "4k3/8/8/8/8/8/4K3/1N3N2 w - - 0 1" });
