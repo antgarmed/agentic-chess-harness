@@ -15,7 +15,7 @@ bun install
 Run it before anything else. Without the installed types, `bun lint` reports many false
 `no-unsafe-*` warnings.
 
-Before pushing, run what CI runs:
+Before pushing, run the same checks as CI:
 
 ```sh
 bun fmt --check               # `bun fmt` fixes it
