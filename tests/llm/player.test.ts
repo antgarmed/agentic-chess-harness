@@ -1,0 +1,156 @@
+import { describe, expect, test } from "bun:test";
+import {
+  createGame,
+  createHumanPlayer,
+  createMatch,
+  type MatchEvent,
+} from "../../src/core/index.ts";
+import {
+  createLlmPlayer,
+  createMockProvider,
+  ProviderError,
+  type Message,
+  type ModelResponse,
+  type ScriptStep,
+} from "../../src/llm/index.ts";
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+const say = (text: string): ModelResponse => ({ text, toolCalls: [] });
+const call = (args: string, id = "c", name = "play_move"): ModelResponse => ({
+  toolCalls: [{ id, name, arguments: args }],
+});
+const move = (san: string, id?: string) => call(JSON.stringify({ move: san }), id);
+
+/** A human plays white against the scripted model, up to the model's first answer. */
+async function setup(script: ScriptStep[], fen?: string) {
+  const provider = createMockProvider(script);
+  const human = createHumanPlayer();
+  const match = createMatch(createGame({ maxIllegalAttempts: { black: 3 }, ...(fen && { fen }) }), {
+    white: human,
+    black: createLlmPlayer({ provider, model: "m" }),
+  });
+  const events: MatchEvent[] = [];
+  match.subscribe((event) => events.push(event));
+  match.start();
+  human.submit("e4");
+  await flush();
+  return { provider, human, match, events };
+}
+
+const roles = (messages: readonly Message[] | undefined) =>
+  (messages ?? []).map((message) => message.role).join(" ");
+
+const content = (message: Message | undefined) =>
+  JSON.parse((message as { content: string }).content) as Record<string, unknown>;
+
+describe("conversation", () => {
+  test("announces the turn, plays through the tool and closes with a comment", async () => {
+    const { provider, human, match, events } = await setup([
+      { text: "Sicilian.", ...move("c5", "1") },
+      say("Your move."),
+      move("d6", "2"),
+      say("Solid."),
+    ]);
+    const first = provider.requests[0];
+    expect(first?.model).toBe("m");
+    expect(first?.tools.map((tool) => tool.name)).toEqual(["play_move"]);
+    expect(roles(first?.messages)).toBe("system user");
+    expect((first?.messages[0] as { content: string }).content).toContain("as black");
+    expect(content(first?.messages[1])).toMatchObject({ type: "turn", opponent_move: "e4" });
+    expect(content(first?.messages[1])["board"]).toContain("4 . . . . P . . .\n");
+
+    human.submit("Nf3");
+    await flush();
+    expect(match.snapshot().game.history.map((played) => played.san)).toEqual([
+      "e4",
+      "c5",
+      "Nf3",
+      "d6",
+    ]);
+    expect(roles(provider.requests[2]?.messages)).toBe("system user assistant tool assistant user");
+    expect(events.filter((event) => event.type === "comment")).toHaveLength(3);
+  });
+
+  test("repeats the position after an illegal move", async () => {
+    const { provider, match } = await setup([move("e4", "1"), move("e5", "2"), say("ok")]);
+    expect(content(provider.requests[1]?.messages.at(-1))).toEqual({
+      status: "rejected",
+      reason: "illegal_move",
+      attempts_left: 2,
+      fen: expect.stringContaining(" b "),
+    });
+    expect(match.snapshot().game.history).toHaveLength(2);
+  });
+
+  test("counts a reply without a move and sends a notice", async () => {
+    const { provider } = await setup([say("Hmm."), move("e5"), say("ok")]);
+    expect(content(provider.requests[1]?.messages.at(-1))).toMatchObject({
+      type: "notice",
+      attempts_left: 2,
+    });
+  });
+
+  test.each([
+    ["not json", "play_move", "bad_arguments"],
+    ['{"san":"e5"}', "play_move", "bad_arguments"],
+    ['{"move":5}', "play_move", "bad_arguments"],
+    ['{"move":"e5"}', "resign", "unknown_tool"],
+  ])("counts the call %p to %s as an attempt", async (args, name, reason) => {
+    const { provider } = await setup([call(args, "1", name), move("e5"), say("ok")]);
+    expect(content(provider.requests[1]?.messages.at(-1))).toMatchObject({
+      reason,
+      attempts_left: 2,
+    });
+  });
+
+  test("forfeits after three failures without asking again", async () => {
+    const { provider, match } = await setup([say("a"), move("e4"), call("x")]);
+    expect(match.snapshot().game.outcome).toEqual({ kind: "illegal_attempts", winner: "white" });
+    expect(provider.requests).toHaveLength(3);
+    expect(match.snapshot().error).toBeUndefined();
+  });
+
+  test("answers every call and ends the turn on a second move", async () => {
+    const two: ModelResponse = {
+      toolCalls: [...move("e5", "1").toolCalls, ...move("d5", "2").toolCalls],
+    };
+    const { provider, human, match } = await setup([two, move("Nc6"), say("ok")]);
+    expect(provider.requests).toHaveLength(1);
+    human.submit("Nf3");
+    await flush();
+    const sent = provider.requests[1]?.messages ?? [];
+    expect(roles(sent)).toBe("system user assistant tool tool user");
+    expect(content(sent[4])).toMatchObject({ reason: "turn_over" });
+    expect(match.snapshot().game.history).toHaveLength(4);
+  });
+});
+
+describe("technical errors", () => {
+  test("retries from where it was, without announcing the turn again", async () => {
+    const { provider, match } = await setup([
+      move("e4", "1"),
+      new ProviderError("network", "down"),
+      move("e5", "2"),
+      say("ok"),
+    ]);
+    expect(match.snapshot().error?.message).toBe("down");
+    match.retry();
+    await flush();
+    expect(provider.requests[2]).toEqual(provider.requests[1]);
+    expect(match.snapshot().game.history).toHaveLength(2);
+  });
+
+  test("keeps a valid conversation when the closing request fails", async () => {
+    const { provider, human, events } = await setup([
+      move("e5", "1"),
+      new ProviderError("timeout", "slow"),
+      move("Nc6", "2"),
+      say("ok"),
+    ]);
+    expect(events.some((event) => event.type === "late_error")).toBe(true);
+    human.submit("Nf3");
+    await flush();
+    expect(roles(provider.requests[2]?.messages)).toBe("system user assistant tool user");
+  });
+});

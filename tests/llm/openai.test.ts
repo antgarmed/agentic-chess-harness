@@ -1,0 +1,156 @@
+import { describe, expect, test } from "bun:test";
+import {
+  createOpenAiCompatibleProvider,
+  ProviderError,
+  type ModelRequest,
+} from "../../src/llm/index.ts";
+
+const request: ModelRequest = {
+  model: "m",
+  messages: [
+    { role: "system", content: "s" },
+    { role: "assistant", toolCalls: [{ id: "1", name: "play_move", arguments: "{}" }] },
+    { role: "tool", toolCallId: "1", content: "r" },
+    { role: "assistant", toolCalls: [] },
+  ],
+  tools: [{ name: "play_move", description: "d", parameters: { type: "object" } }],
+};
+
+function provider(respond: (init: RequestInit) => Response | Promise<Response>, apiKey?: string) {
+  const urls: string[] = [];
+  const made = createOpenAiCompatibleProvider({
+    baseUrl: "http://host/v1/",
+    timeoutMs: 50,
+    ...(apiKey && { apiKey }),
+    fetch: async (url, init) => {
+      urls.push(url);
+      return respond(init);
+    },
+  });
+  return { made, urls };
+}
+
+const answer = (message: unknown, finish = "stop") =>
+  Response.json({
+    choices: [{ message, finish_reason: finish }],
+    usage: { prompt_tokens: 3, completion_tokens: 2 },
+  });
+
+const complete = (made: ReturnType<typeof provider>["made"]) =>
+  made.complete(request, new AbortController().signal);
+
+/** A request that only ends when it is aborted. */
+const hang = (init: RequestInit) =>
+  new Promise<Response>((_, reject) => {
+    init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+  });
+
+describe("request", () => {
+  test("uses the Chat Completions format and the key", async () => {
+    let sent: RequestInit = {};
+    const { made, urls } = provider((init) => {
+      sent = init;
+      return answer({ content: "hi" });
+    }, "secret");
+    await complete(made);
+
+    expect(urls).toEqual(["http://host/v1/chat/completions"]);
+    expect(sent.headers).toMatchObject({ authorization: "Bearer secret" });
+    expect(JSON.parse(sent.body as string)).toEqual({
+      model: "m",
+      messages: [
+        { role: "system", content: "s" },
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            { id: "1", type: "function", function: { name: "play_move", arguments: "{}" } },
+          ],
+        },
+        { role: "tool", tool_call_id: "1", content: "r" },
+        { role: "assistant", content: "" },
+      ],
+      tools: [{ type: "function", function: request.tools[0] }],
+    });
+  });
+
+  test("sends no authorization without a key", async () => {
+    let headers: unknown;
+    const { made } = provider((init) => {
+      headers = init.headers;
+      return answer({ content: "" });
+    });
+    await complete(made);
+    expect(headers).not.toHaveProperty("authorization");
+  });
+});
+
+describe("response", () => {
+  test("reads text, tool calls and usage", async () => {
+    const { made } = provider(() =>
+      answer({
+        content: "go",
+        tool_calls: [
+          { id: "a", function: { name: "play_move", arguments: '{"move":"e5"}' } },
+          { function: { name: "play_move", arguments: { move: "e5" } } },
+        ],
+      }),
+    );
+    const response = await complete(made);
+    expect(response.text).toBe("go");
+    expect(response.usage).toEqual({ inputTokens: 3, outputTokens: 2 });
+    expect(response.toolCalls[0]).toEqual({
+      id: "a",
+      name: "play_move",
+      arguments: '{"move":"e5"}',
+    });
+    expect(response.toolCalls[1]?.id).not.toBe("");
+    expect(response.toolCalls[1]?.arguments).toBe('{"move":"e5"}');
+  });
+
+  test.each([
+    [401, "auth"],
+    [403, "auth"],
+    [429, "rate_limit"],
+    [504, "timeout"],
+    [500, "network"],
+    [400, "bad_response"],
+  ] as const)("maps HTTP %d to %s", async (status, code) => {
+    const { made } = provider(() => Response.json({ error: { message: "why" } }, { status }));
+    expect(
+      await complete(made).catch((error: ProviderError) => [error.code, error.message]),
+    ).toEqual([code, `HTTP ${status}: why`]);
+  });
+
+  test("keeps the key out of error messages", async () => {
+    const { made } = provider(() => new Response("bad key secret", { status: 401 }), "secret");
+    const error = await complete(made).catch((thrown: Error) => thrown.message);
+    expect(error).toBe("HTTP 401: bad key [redacted]");
+  });
+
+  test.each([
+    ["not JSON", () => new Response("<html>")],
+    ["no message", () => Response.json({ choices: [] })],
+    ["cut off", () => answer({ content: "Nf" }, "length")],
+    ["nameless call", () => answer({ tool_calls: [{ id: "1" }] })],
+  ])("rejects an answer that is %s", async (_, respond) => {
+    const { made } = provider(respond);
+    expect(await complete(made).catch((error: ProviderError) => error.code)).toBe("bad_response");
+  });
+
+  test("reports network failures and timeouts", async () => {
+    const broken = provider(() => Promise.reject(new Error("refused")));
+    expect(await complete(broken.made).catch((e: ProviderError) => e.code)).toBe("network");
+    const slow = provider(hang);
+    expect(await complete(slow.made).catch((e: ProviderError) => e.code)).toBe("timeout");
+  });
+
+  test("throws the abort reason when cancelled", async () => {
+    const controller = new AbortController();
+    const reason = new Error("cancelled");
+    const { made } = provider(hang);
+    const pending = made.complete(request, controller.signal).catch((thrown: unknown) => thrown);
+    controller.abort(reason);
+    expect(await pending).toBe(reason);
+  });
+});

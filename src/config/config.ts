@@ -1,0 +1,187 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** Effective settings. Holds no secrets, so it can be shown or saved. */
+export interface Config {
+  /** The provider named by `defaults.provider`. */
+  provider: {
+    /** Its name in the file. */
+    name: string;
+    /** URL of the Chat Completions API, up to the version. */
+    baseUrl: string;
+    /** Environment variable with the API key, when the provider needs one. */
+    apiKeyEnv?: string;
+    /** Limit for one request. */
+    timeoutMs: number;
+  };
+  /** Model that plays. */
+  model: string;
+  /** Rejected attempts in one turn that make the model forfeit. */
+  maxIllegalAttempts: number;
+}
+
+/** The file cannot be used. The message says what to fix. */
+export class ConfigError extends Error {
+  override readonly name = "ConfigError";
+}
+
+/** A starting point to show to users who have no file yet. */
+export const EXAMPLE_CONFIG = `[defaults]
+provider = "local"
+model = "qwen3:8b"
+
+[providers.local]
+type = "openai-compatible"
+base_url = "http://localhost:11434/v1"
+# Name of the environment variable that holds the key, if the server needs one.
+# api_key_env = "OPENAI_API_KEY"
+# timeout_seconds = 120
+
+[game.rules]
+max_illegal_move_attempts_per_turn = 3
+`;
+
+/** `~/.ach/config.toml`. */
+export function defaultConfigPath(): string {
+  return join(homedir(), ".ach", "config.toml");
+}
+
+/**
+ * Reads the configuration file.
+ *
+ * @returns `undefined` when there is no file.
+ * @throws {@link ConfigError} When the file cannot be read or is not valid.
+ */
+export async function loadConfig(path = defaultConfigPath()): Promise<Config | undefined> {
+  const file = Bun.file(path);
+  let text: string;
+  try {
+    if (!(await file.exists())) return undefined;
+    text = await file.text();
+  } catch (cause) {
+    throw new ConfigError(`Cannot read ${path}`, { cause });
+  }
+  try {
+    return parseConfig(text);
+  } catch (cause) {
+    if (cause instanceof ConfigError) throw new ConfigError(`${path}: ${cause.message}`);
+    throw cause;
+  }
+}
+
+/**
+ * Validates the text of a configuration file. Unknown keys are errors, so typos do not pass
+ * silently. Providers other than the default one are not checked.
+ *
+ * @throws {@link ConfigError} When the text is not valid.
+ */
+export function parseConfig(text: string): Config {
+  let parsed: unknown;
+  try {
+    parsed = Bun.TOML.parse(text);
+  } catch (cause) {
+    throw new ConfigError(`Invalid TOML: ${(cause as Error).message}`, { cause });
+  }
+  const root = table(parsed, "the file", ["defaults", "providers", "game"]);
+  const defaults = table(root["defaults"], "[defaults]", ["provider", "model"]);
+  const name = requiredString(defaults, "provider", "[defaults]");
+
+  const providers = table(root["providers"], "[providers]");
+  const section = `[providers.${name}]`;
+  const provider = table(providers[name], section, [
+    "type",
+    "base_url",
+    "api_key_env",
+    "timeout_seconds",
+  ]);
+  if (requiredString(provider, "type", section) !== "openai-compatible") {
+    throw new ConfigError(`${section} type must be "openai-compatible"`);
+  }
+  const baseUrl = requiredString(provider, "base_url", section);
+  if (!/^https?:\/\//.test(baseUrl) || !URL.canParse(baseUrl)) {
+    throw new ConfigError(`${section} base_url must be an http or https URL`);
+  }
+  // Credentials in the URL would be shown in errors and saved with the settings.
+  const { username, password } = new URL(baseUrl);
+  if (username || password) {
+    throw new ConfigError(`${section} base_url must not contain credentials; use api_key_env`);
+  }
+  const apiKeyEnv =
+    provider["api_key_env"] === undefined
+      ? undefined
+      : requiredString(provider, "api_key_env", section);
+
+  const game = root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules"]);
+  const rules =
+    game["rules"] === undefined
+      ? {}
+      : table(game["rules"], "[game.rules]", ["max_illegal_move_attempts_per_turn"]);
+
+  return {
+    provider: {
+      name,
+      baseUrl,
+      ...(apiKeyEnv !== undefined && { apiKeyEnv }),
+      // Local models can take minutes.
+      timeoutMs: positiveInteger(provider, "timeout_seconds", section, 120, 86_400) * 1000,
+    },
+    model: requiredString(defaults, "model", "[defaults]"),
+    maxIllegalAttempts: positiveInteger(
+      rules,
+      "max_illegal_move_attempts_per_turn",
+      "[game.rules]",
+      3,
+    ),
+  };
+}
+
+/**
+ * Reads the API key from the environment.
+ *
+ * @returns `undefined` when the provider needs none.
+ * @throws {@link ConfigError} When the named variable is not set.
+ */
+export function readApiKey(
+  config: Config,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
+  const name = config.provider.apiKeyEnv;
+  if (name === undefined) return undefined;
+  const key = env[name];
+  // The value is not echoed: someone may have pasted the key itself as the name.
+  if (!key) throw new ConfigError("The environment variable named by api_key_env is not set");
+  return key;
+}
+
+type Table = Record<string, unknown>;
+
+function table(value: unknown, where: string, keys?: readonly string[]): Table {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new ConfigError(`Missing table ${where}`);
+  }
+  const unknown = keys && Object.keys(value).find((key) => !keys.includes(key));
+  if (unknown !== undefined) throw new ConfigError(`Unknown key "${unknown}" in ${where}`);
+  return value as Table;
+}
+
+function requiredString(from: Table, key: string, where: string): string {
+  const value = from[key];
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new ConfigError(`${where} needs a non-empty string "${key}"`);
+  }
+  return value;
+}
+
+function positiveInteger(
+  from: Table,
+  key: string,
+  where: string,
+  fallback: number,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
+  const value = from[key] ?? fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > max) {
+    throw new ConfigError(`${where} "${key}" must be an integer between 1 and ${max}`);
+  }
+  return value;
+}
