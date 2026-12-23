@@ -61,6 +61,10 @@ base_url = "http://localhost:11434/v1"
 
 [game.rules]
 max_illegal_move_attempts_per_turn = 3
+
+[game.feedback]
+# On a rejection, repeat the refused move to the model and draw the board.
+# detailed_rejections = true
 ```
 
 The API key never goes in the file: `api_key_env` names the environment variable that has it.
