@@ -53,6 +53,8 @@ Pragmatic SOLID. The core doesn't depend on the user interface or the model prov
 Tests use `bun test` and live in `tests/`. They run offline: never call a real model provider or
 need an API key. Add or update tests with every change in behaviour.
 
+Fix bugs test first: write a test that fails because of the bug, run it to see it fail, then fix it.
+
 ## Commits and pull requests
 
 If you credit an AI agent, use only a `Co-Authored-By` commit trailer.
