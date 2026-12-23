@@ -120,6 +120,18 @@ describe("outcomes", () => {
     expect(before.history).toHaveLength(0);
   });
 
+  test("tells apart positions that differ in castling rights", () => {
+    const game = createGame({ fen: "4k3/8/8/8/8/8/8/4K2R w K - 0 1" });
+    play(game, "Rg1 Kd8 Rh1 Ke8 Rg1 Kd8 Rh1 Ke8");
+    expect(game.snapshot().status).toBe("active");
+  });
+
+  test("is already finished when the starting position is", () => {
+    const game = createGame({ fen: "7k/6Q1/6K1/8/8/8/8/8 b - - 0 1" });
+    expect(game.snapshot()).toMatchObject({ status: "finished", outcome: { winner: "white" } });
+    expect(game.miss()).toEqual({ status: "rejected", reason: "turn_over" });
+  });
+
   test("checkmate beats the fifty move rule", () => {
     const game = createGame({ fen: "7k/8/6K1/8/8/8/8/R7 w - - 99 80" });
     play(game, "Ra8");

@@ -98,12 +98,17 @@ describe("errors", () => {
     expect(match.snapshot().error).toBeUndefined();
   });
 
-  test("keeps the move when the player fails after it", async () => {
-    const { match, white, black } = setup();
+  test("keeps the move when the player fails after it, and reports the error", async () => {
+    const { match, white, black, events } = setup();
     white.last().turn.play("e4");
     white.last().fail(new Error("network"));
     await flush();
     expect(match.snapshot().error).toBeUndefined();
+    expect(events).toContainEqual({
+      type: "late_error",
+      color: "white",
+      error: new Error("network"),
+    });
     expect(black.turns).toHaveLength(1);
   });
 
@@ -227,12 +232,12 @@ describe("lifecycle", () => {
     expect(match.snapshot().error).toBeUndefined();
   });
 
-  test("a listener that disposes before the turn starts stops the player from being asked", () => {
+  test("a listener that disposes on the first event aborts the turn", () => {
     const white = manualPlayer();
     const match = createMatch(createGame(), { white: white.player, black: white.player });
     match.subscribe(() => match.dispose());
     match.start();
-    expect(white.turns).toHaveLength(0);
+    expect(white.last().signal.aborted).toBe(true);
   });
 
   test("a throwing listener does not stop the match", () => {
@@ -259,5 +264,67 @@ describe("lifecycle", () => {
     const taken = human.takeTurn(white.last().turn, controller.signal);
     expect(await taken.catch((reason: Error) => reason.message)).toBe("Turn cancelled");
     expect(human.submit("e4")).toBeUndefined();
+  });
+});
+
+describe("listeners", () => {
+  test("can submit the human move on the first event", () => {
+    const human = createHumanPlayer();
+    const match = createMatch(createGame(), { white: human, black: manualPlayer().player });
+    let result: unknown;
+    const stop = match.subscribe(() => {
+      stop();
+      result = human.submit("e4");
+    });
+    match.start();
+    expect(result).toMatchObject({ status: "accepted" });
+  });
+
+  test("can resubscribe during an event without being called again for it", () => {
+    const { match, white } = setup();
+    let calls = 0;
+    const listener = () => {
+      calls += 1;
+      stop();
+      if (calls < 100) stop = match.subscribe(listener);
+    };
+    let stop = match.subscribe(listener);
+    white.last().turn.comment("hello");
+    expect(calls).toBe(1);
+  });
+
+  test("get nothing after unsubscribing, disposing or subscribing late", () => {
+    const { match, white } = setup();
+    let calls = 0;
+    const count = () => {
+      calls += 1;
+    };
+    match.subscribe(count)();
+    white.last().turn.comment("a");
+    match.subscribe(count);
+    match.dispose();
+    match.subscribe(count);
+    match.retry();
+    match.resign("white");
+    expect(calls).toBe(0);
+    expect(white.turns).toHaveLength(1);
+  });
+
+  test("a finished match ignores resignation, and its turn is over", () => {
+    const { match, white, events } = setup({ white: 1 });
+    white.last().turn.miss();
+    const seen = events.length;
+    match.resign("black");
+    expect(white.last().turn.miss()).toEqual({ status: "rejected", reason: "turn_over" });
+    expect(match.snapshot().thinking).toBeUndefined();
+    expect(events.slice(seen).map((event) => event.type)).toEqual(["update"]);
+  });
+
+  test("an expired turn is over", async () => {
+    const { white } = setup();
+    const first = white.last();
+    first.fail(new Error("network"));
+    await flush();
+    expect(first.turn.over).toBe(true);
   });
 });

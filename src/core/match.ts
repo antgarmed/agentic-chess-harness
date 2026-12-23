@@ -15,7 +15,9 @@ export type MatchEvent =
   | { type: "update" }
   | { type: "move"; color: Color; move: PlayedMove }
   | { type: "rejected"; color: Color; rejection: Rejected }
-  | { type: "comment"; color: Color; text: string };
+  | { type: "comment"; color: Color; text: string }
+  /** A player failed after its move. The move stands and the match goes on. */
+  | { type: "late_error"; color: Color; error: Error };
 
 export interface Match {
   start(): void;
@@ -58,7 +60,8 @@ export function createMatch(
   let disposed = false;
 
   function emit(event: MatchEvent): void {
-    for (const listener of listeners) {
+    // A copy, so a listener can subscribe or unsubscribe during the event.
+    for (const listener of [...listeners]) {
       // A broken view must not leave a turn half done.
       try {
         listener(event);
@@ -118,10 +121,6 @@ export function createMatch(
     const turn = createTurn(color);
     running = turn;
     error = undefined;
-    emit({ type: "update" });
-    // A listener may have resigned or disposed the match.
-    if (turn.expired) return;
-
     let done: Promise<void>;
     try {
       done = players[color].takeTurn(turn.handle, turn.controller.signal);
@@ -132,6 +131,8 @@ export function createMatch(
       () => settle(turn),
       (reason: unknown) => settle(turn, toError(reason)),
     );
+    // Announced once the player has the turn, so a listener can already act on it.
+    emit({ type: "update" });
   }
 
   function settle(turn: RunningTurn, failure?: Error): void {
@@ -139,6 +140,11 @@ export function createMatch(
     if (turn.expired) return;
     turn.expired = true;
     running = undefined;
+    if (failure && turn.handle.moved) {
+      emit({ type: "late_error", color: turn.color, error: failure });
+      // A listener may have resigned or disposed the match, or it may be over.
+      if (disposed) return;
+    }
 
     if (game.snapshot().status === "finished") {
       emit({ type: "update" });
