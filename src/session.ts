@@ -1,5 +1,6 @@
 import { createGame, createHumanPlayer, createMatch } from "./core/index.ts";
 import { createLlmPlayer, type ModelProvider } from "./llm/index.ts";
+import { createGameRecorder } from "./record/index.ts";
 import type { Session, TokenUsage } from "./tui/session.ts";
 
 /** What the games of one run are played with. */
@@ -10,15 +11,39 @@ export interface SessionSettings {
   model: string;
   /** Rejected attempts in one turn that make the model forfeit. The user has no limit. */
   maxIllegalAttempts: number;
+  /** Saves each game. Without it, games live in memory only. */
+  record?: {
+    /** Folder of the game files. */
+    directory: string;
+    /** Version of the program. */
+    version: string;
+    /** What identifies the connection to the model. Never credentials. */
+    connection: Readonly<Record<string, unknown>>;
+  };
 }
 
 /** Wires a new game for each call: the user as white against the model as black. */
 export function createSessionFactory(settings: SessionSettings): () => Session {
+  const { record, model, maxIllegalAttempts } = settings;
   return () => {
+    const human = createHumanPlayer();
+    const game = createGame({ maxIllegalAttempts: { black: maxIllegalAttempts } });
+    const recorder =
+      record &&
+      createGameRecorder({
+        directory: record.directory,
+        header: {
+          version: record.version,
+          fen: game.snapshot().fen,
+          white: { type: "human" },
+          black: { type: "llm", model, provider: record.connection, maxIllegalAttempts },
+        },
+      });
+    const connection = recorder ? recorder.provider(settings.provider) : settings.provider;
     let usage: TokenUsage | undefined;
     const provider: ModelProvider = {
       async complete(request, signal) {
-        const response = await settings.provider.complete(request, signal);
+        const response = await connection.complete(request, signal);
         if (response.usage) {
           usage = {
             inputTokens: (usage?.inputTokens ?? 0) + response.usage.inputTokens,
@@ -28,13 +53,15 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         return response;
       },
     };
-    const human = createHumanPlayer();
-    const game = createGame({ maxIllegalAttempts: { black: settings.maxIllegalAttempts } });
-    const black = createLlmPlayer({ provider, model: settings.model });
+    const black = createLlmPlayer({ provider, model });
+    const match = createMatch(game, { white: human, black });
+    // Subscribed first, so a write error is known by the time the interface draws.
+    recorder?.watch(match);
     return {
-      match: createMatch(game, { white: human, black }),
+      match,
       human,
       usage: () => usage,
+      recordingError: () => recorder?.failure(),
     };
   };
 }

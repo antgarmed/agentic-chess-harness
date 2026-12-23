@@ -33,6 +33,19 @@ PageUp and PageDown scroll the transcript.
 When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
 the server reports them.
 
+## Saved games
+
+Each game is saved in `~/.ach/games/`, one [JSON Lines](https://jsonlines.org) file per game,
+written as the game goes. The file starts with the first accepted move. It holds the settings (no
+credentials), every message sent to the model, its answers with the reasoning that the server
+returns, errors, moves, rejected attempts and the result. Nothing is deleted automatically.
+
+Each line has a `type` and a `time`: `game_started` (with the format version, `v`), `model_request`
+(only the messages that are new), `model_response`, `model_error`, `move_played`, `move_rejected`,
+`comment` and `game_finished`. A file without `game_finished` is a game that was left unfinished.
+
+If a file can't be written, the game goes on and the screen says so.
+
 ## Configuration
 
 Settings are read from `~/.ach/config.toml`. There are two provider types: `openai-compatible`, for
@@ -74,7 +87,7 @@ the game.
 ## Limitations
 
 - You always play white, and there is one model per run. Restart to change the configuration.
-- Games live in memory. There are no saved games or PGN export yet.
+- A saved game can't be resumed, and there is no PGN export yet.
 - The model has one tool, `play_move`. It cannot query the board yet.
 - You can't write to the model.
 - The whole conversation is sent on every request, so local servers need a context large enough

@@ -16,4 +16,6 @@ export interface Session {
   human: HumanPlayer;
   /** Tokens spent so far, or `undefined` if none were reported. */
   usage(): TokenUsage | undefined;
+  /** Why the game stopped being saved, if it did. */
+  recordingError(): Error | undefined;
 }
