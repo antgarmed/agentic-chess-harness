@@ -2,11 +2,13 @@ import type { GameSnapshot, MoveResult } from "./types.ts";
 
 /** Handle for one turn, owned by the match. It stops working once the turn expires. */
 export interface Turn {
+  /** The game now, not as it was when the turn started. */
   readonly snapshot: GameSnapshot;
   /** A move has been accepted in this turn. */
   readonly moved: boolean;
   /** Nothing is left to do: forfeit, finished game, expired turn or a call after the move. */
   readonly over: boolean;
+  /** Submits a move. Only one can be accepted; later calls return `turn_over`. */
   play(move: string): MoveResult;
   /** Reports a reply without a move. */
   miss(): MoveResult;
@@ -14,7 +16,12 @@ export interface Turn {
   comment(text: string): void;
 }
 
+/** Whoever plays a side: a human, a model or a script. The match treats them all alike. */
 export interface Player {
-  /** Resolves when the turn is complete. Rejects on technical errors or when aborted. */
+  /**
+   * Resolves when the turn is complete, which may be after the move, for instance to comment.
+   * Rejects on technical errors or when `signal` aborts. Before a move, a rejection pauses the
+   * match; after it, the move stands. Calls on an expired turn have no effect.
+   */
   takeTurn(turn: Turn, signal: AbortSignal): Promise<void>;
 }

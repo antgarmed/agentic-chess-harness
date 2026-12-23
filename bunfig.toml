@@ -4,6 +4,14 @@ exact = true
 [lint]
 # Also run the rules that need types, such as no-floating-promises.
 typeAware = true
+# Exported declarations and their methods carry a TSDoc comment. bun lint has no jsdoc rules of its own.
+plugins = ["eslint-plugin-jsdoc"]
+
+[lint.rules]
+"jsdoc/require-jsdoc" = [
+  "error",
+  { publicOnly = true, checkConstructors = false, enableFixer = false, require = { FunctionDeclaration = true, ClassDeclaration = true, MethodDefinition = true }, contexts = ["TSInterfaceDeclaration", "TSTypeAliasDeclaration", "TSMethodSignature"] },
+]
 
 [fmt]
 printWidth = 100

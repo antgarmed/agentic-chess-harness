@@ -1,6 +1,7 @@
 import type { Player, Turn } from "./player.ts";
 import type { MoveResult } from "./types.ts";
 
+/** A player driven by an interface. */
 export interface HumanPlayer extends Player {
   /** Plays a move typed by the user. Returns `undefined` when it is not the user's turn. */
   submit(move: string): MoveResult | undefined;

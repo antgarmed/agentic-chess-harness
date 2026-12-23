@@ -10,6 +10,7 @@ import {
   type RejectionReason,
 } from "./types.ts";
 
+/** Settings of a new game. */
 export interface GameOptions {
   /** Starting position. Defaults to the standard one. */
   fen?: string;
@@ -19,14 +20,26 @@ export interface GameOptions {
 
 /** The referee: it owns the real state and applies only legal moves. */
 export interface Game {
-  /** Accepts SAN or UCI. */
+  /**
+   * Applies a move if its intent is unequivocal: SAN, UCI and common variants of both.
+   * An illegal move counts against the limit of the side to move and can forfeit the game.
+   * On a finished game it returns `turn_over` and counts nothing.
+   */
   submitMove(move: string): MoveResult;
   /** Records a reply without a move, which counts as a rejected attempt. */
   miss(): Rejected;
+  /** Ends the game in favor of the opponent. Ignored if the game is already finished. */
   resign(color: Color): void;
+  /** The current state, detached from the game. */
   snapshot(): GameSnapshot;
 }
 
+/**
+ * Creates a referee for one game.
+ *
+ * @throws {@link RangeError} If a limit is not a positive integer.
+ * @throws {@link Error} If `fen` is not a valid position.
+ */
 export function createGame(options: GameOptions = {}): Game {
   const chess = new Chess(options.fen);
   const limits = { ...options.maxIllegalAttempts };

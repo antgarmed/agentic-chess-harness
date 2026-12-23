@@ -2,7 +2,9 @@ import type { Game } from "./game.ts";
 import type { Player, Turn } from "./player.ts";
 import type { Color, GameSnapshot, MoveResult, PlayedMove, Rejected } from "./types.ts";
 
+/** The game plus what the match is doing. */
 export interface MatchSnapshot {
+  /** State of the referee. */
   readonly game: GameSnapshot;
   /** The side whose player is still working. After a move it can differ from `game.turn`. */
   readonly thinking?: Color;
@@ -10,26 +12,41 @@ export interface MatchSnapshot {
   readonly error?: Error;
 }
 
+/** What a subscriber is told. The snapshot, not the event order, is the truth. */
 export type MatchEvent =
   /** The snapshot changed. */
   | { type: "update" }
+  /** A move was accepted. */
   | { type: "move"; color: Color; move: PlayedMove }
+  /** A side used up one of its attempts, or submitted while it has no limit. */
   | { type: "rejected"; color: Color; rejection: Rejected }
+  /** A player said something to the user. */
   | { type: "comment"; color: Color; text: string }
   /** A player failed after its move. The move stands and the match goes on. */
   | { type: "late_error"; color: Color; error: Error };
 
+/**
+ * Runs a game between two players, one turn at a time.
+ *
+ * A paused match has an `error` in its snapshot. Cancelled turns are aborted and whatever they
+ * answer afterwards is ignored.
+ */
 export interface Match {
+  /** Gives the first turn. Only the first call has an effect. */
   start(): void;
   /** Gives the turn again after a technical error. */
   retry(): void;
+  /** Ends the game for `color` and aborts the running turn. */
   resign(color: Color): void;
   /** Cancels the running turn and drops the match. A cancelled match has no result. */
   dispose(): void;
+  /** The current state. */
   snapshot(): MatchSnapshot;
+  /** Returns the function that unsubscribes. A listener that throws does not stop the match. */
   subscribe(listener: (event: MatchEvent) => void): () => void;
 }
 
+/** Settings of a match. */
 export interface MatchOptions {
   /** Receives what a listener throws. By default it is rethrown outside the match. */
   onListenerError?: (error: unknown) => void;
@@ -42,6 +59,7 @@ interface RunningTurn {
   expired: boolean;
 }
 
+/** Creates a match over `game`. Nothing happens until {@link Match.start}. */
 export function createMatch(
   game: Game,
   players: Readonly<Record<Color, Player>>,
