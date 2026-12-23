@@ -3,6 +3,7 @@ import {
   createOpenAiCompatibleProvider,
   ProviderError,
   type ModelRequest,
+  type ReasoningRetention,
 } from "../../src/llm/index.ts";
 import { events, trickle } from "./sse.ts";
 
@@ -137,7 +138,7 @@ describe("reasoning", () => {
     });
 
   /** The assistant message that the second request sends back. */
-  async function replayed(preserveReasoning?: boolean) {
+  async function replayed(preserveReasoning?: ReasoningRetention, turnStart?: number) {
     const bodies: string[] = [];
     const made = createOpenAiCompatibleProvider({
       baseUrl: "http://host/v1",
@@ -154,6 +155,7 @@ describe("reasoning", () => {
     await made.complete(
       {
         ...request,
+        ...(turnStart !== undefined && { turnStart }),
         messages: [
           { role: "assistant", toolCalls: first.toolCalls, providerData: first.providerData },
           { role: "tool", toolCallId: "a", content: "r" },
@@ -168,8 +170,22 @@ describe("reasoning", () => {
     expect(await replayed()).toMatchObject({ reasoning_content: "why" });
   });
 
+  test.each(["turn", "game"] as const)("goes back within its turn with %s", async (retention) => {
+    expect(await replayed(retention, 0)).toMatchObject({ reasoning_content: "why" });
+  });
+
+  test("stays out of later turns", async () => {
+    const message = await replayed(undefined, 2);
+    expect(message).toHaveProperty("tool_calls");
+    expect(message).not.toHaveProperty("reasoning_content");
+  });
+
+  test("goes back in later turns when kept for the game", async () => {
+    expect(await replayed("game", 2)).toMatchObject({ reasoning_content: "why" });
+  });
+
   test("stays out when turned off", async () => {
-    const message = await replayed(false);
+    const message = await replayed("off");
     expect(message).toHaveProperty("tool_calls");
     expect(message).not.toHaveProperty("reasoning_content");
   });

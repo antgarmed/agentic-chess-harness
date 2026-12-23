@@ -27,7 +27,7 @@ describe("parse", () => {
         type: "openai-compatible",
         baseUrl: "http://localhost:11434/v1",
         timeoutMs: 120_000,
-        preserveReasoning: true,
+        preserveReasoning: "turn",
       },
       model: "qwen3:8b",
       maxIllegalAttempts: 3,
@@ -45,12 +45,12 @@ describe("parse", () => {
 
   test("reads a Google provider, which needs no URL", () => {
     const google = base.replace(/type = .*\nbase_url = .*/, 'type = "google"\napi_key_env = "KEY"');
-    expect(parseConfig(`${google}preserve_reasoning = false`).provider).toEqual({
+    expect(parseConfig(`${google}preserve_reasoning = "off"`).provider).toEqual({
       name: "p",
       type: "google",
       apiKeyEnv: "KEY",
       timeoutMs: 120_000,
-      preserveReasoning: false,
+      preserveReasoning: "off",
     });
     expect(() => parseConfig(google.replace('api_key_env = "KEY"', ""))).toThrow(/api_key_env/);
   });
@@ -69,7 +69,8 @@ describe("parse", () => {
     ["a key as the variable name", `${base}api_key_env = "sk-proj-1"`, /name of an environment/],
     ["a query in the URL", base.replace("/v1", "/v1?key=1"), /query/],
     ["a fragment in the URL", base.replace("/v1", "/v1#x"), /fragment/],
-    ["a non-boolean switch", `${base}preserve_reasoning = "no"`, /true or false/],
+    ["an unknown retention", `${base}preserve_reasoning = "no"`, /"turn", "game" or "off"/],
+    ["the old boolean retention", `${base}preserve_reasoning = true`, /"turn", "game" or "off"/],
     [
       "a non-boolean feedback switch",
       `${base}[game.feedback]\ndetailed_rejections = "no"`,

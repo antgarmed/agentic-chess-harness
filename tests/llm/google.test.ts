@@ -3,6 +3,7 @@ import {
   createGoogleProvider,
   type ModelRequest,
   type ProviderError,
+  type ReasoningRetention,
 } from "../../src/llm/index.ts";
 import { events } from "./sse.ts";
 
@@ -17,7 +18,10 @@ const request: ModelRequest = {
 
 const signal = new AbortController().signal;
 
-function provider(answer: unknown, options: { status?: number; preserveReasoning?: boolean } = {}) {
+function provider(
+  answer: unknown,
+  options: { status?: number; preserveReasoning?: ReasoningRetention } = {},
+) {
   const sent: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   const made = createGoogleProvider({
     apiKey: "secret",
@@ -56,7 +60,7 @@ const moved = {
 };
 
 /** The model turn that the second request sends back. */
-async function replayed(preserveReasoning?: boolean) {
+async function replayed(preserveReasoning?: ReasoningRetention, turnStart?: number) {
   const { made, sent } = provider(
     moved,
     preserveReasoning === undefined ? {} : { preserveReasoning },
@@ -67,6 +71,7 @@ async function replayed(preserveReasoning?: boolean) {
   await made.complete(
     {
       ...request,
+      ...(turnStart !== undefined && { turnStart }),
       messages: [
         ...request.messages,
         { role: "assistant", toolCalls: first.toolCalls, providerData: first.providerData },
@@ -113,7 +118,13 @@ describe("google", () => {
   });
 
   test("keeps the signature when the reasoning is turned off", async () => {
-    const turn = await replayed(false);
+    const turn = await replayed("off");
+    expect(turn?.parts).toHaveLength(1);
+    expect(turn?.parts[0]).toMatchObject({ thoughtSignature: "sig" });
+  });
+
+  test("keeps only the signature of an earlier turn", async () => {
+    const turn = await replayed(undefined, 4);
     expect(turn?.parts).toHaveLength(1);
     expect(turn?.parts[0]).toMatchObject({ thoughtSignature: "sig" });
   });

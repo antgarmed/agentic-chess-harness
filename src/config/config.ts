@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { ReasoningRetention } from "../llm/index.ts";
 
 /** Settings of one connection to a model. */
 export type ProviderConfig = {
@@ -9,8 +10,8 @@ export type ProviderConfig = {
   apiKeyEnv?: string;
   /** Longest silence accepted from the server while it answers one request. */
   timeoutMs: number;
-  /** Whether the reasoning of the model is sent back to it. */
-  preserveReasoning: boolean;
+  /** How long the reasoning of the model is sent back to it. */
+  preserveReasoning: ReasoningRetention;
 } & (
   | {
       /** Any server with the OpenAI Chat Completions API. */
@@ -38,6 +39,8 @@ export interface Config {
   detailedRejections: boolean;
 }
 
+const RETENTIONS: readonly ReasoningRetention[] = ["turn", "game", "off"];
+
 /** The file cannot be used. The message says what to fix. */
 export class ConfigError extends Error {
   override readonly name = "ConfigError";
@@ -55,9 +58,10 @@ base_url = "http://localhost:11434/v1"
 # api_key_env = "OPENAI_API_KEY"
 # Longest silence from the server: before an answer starts and while it arrives.
 # timeout_seconds = 120
-# Send the model's reasoning back to it. Some models need it to use tools.
-# Turn it off if the server rejects reasoning_content.
-# preserve_reasoning = true
+# How long the model's reasoning is sent back to it: "turn" (until its turn ends), "game" (the
+# whole game, which costs more on every request) or "off". Some models need it to use tools.
+# Use "off" if the server rejects reasoning_content.
+# preserve_reasoning = "turn"
 
 # Google AI Studio. Set provider = "google" above to use it.
 # [providers.google]
@@ -148,9 +152,10 @@ export function parseConfig(text: string): Config {
   if (type === "google" && apiKeyEnv === undefined) {
     throw new ConfigError(`${section} needs "api_key_env"`);
   }
-  const preserveReasoning = provider["preserve_reasoning"] ?? true;
-  if (typeof preserveReasoning !== "boolean") {
-    throw new ConfigError(`${section} "preserve_reasoning" must be true or false`);
+  const retention = provider["preserve_reasoning"] ?? "turn";
+  const preserveReasoning = RETENTIONS.find((known) => known === retention);
+  if (preserveReasoning === undefined) {
+    throw new ConfigError(`${section} "preserve_reasoning" must be "turn", "game" or "off"`);
   }
   const connection = {
     name,

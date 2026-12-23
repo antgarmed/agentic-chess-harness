@@ -65,9 +65,10 @@ base_url = "http://localhost:11434/v1"
 # api_key_env = "OPENAI_API_KEY"
 # Longest silence from the server: before an answer starts and while it arrives.
 # timeout_seconds = 120
-# Send the model's reasoning back to it. Some models need it to use tools.
-# Turn it off if the server rejects reasoning_content.
-# preserve_reasoning = true
+# How long the model's reasoning is sent back to it: "turn" (until its turn ends), "game" (the
+# whole game, which costs more on every request) or "off". Some models need it to use tools.
+# Use "off" if the server rejects reasoning_content.
+# preserve_reasoning = "turn"
 
 # Google AI Studio. Set provider = "google" above to use it.
 # [providers.google]
@@ -81,6 +82,10 @@ max_illegal_move_attempts_per_turn = 3
 # On a rejection, draw the board for the model and repeat its move, if one could be read.
 # detailed_rejections = true
 ```
+
+With `preserve_reasoning = "turn"`, the default, the reasoning goes back to the model while its turn
+lasts, refused moves included, and is left out from the next turn on. Saved games keep it in full
+with any value.
 
 The API key never goes in the file: `api_key_env` names the environment variable that has it.
 `google` requires it and needs no `base_url`. For Gemma models, Google's SDK sends the system prompt

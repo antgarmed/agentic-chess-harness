@@ -11,7 +11,9 @@ import {
   ProviderError,
   type Message,
   type ModelProvider,
+  type ModelRequest,
   type ModelResponse,
+  type ReasoningRetention,
   type ToolCall,
 } from "./provider.ts";
 
@@ -26,10 +28,10 @@ export interface ConnectionOptions {
    */
   timeoutMs: number;
   /**
-   * Sends the reasoning of earlier answers back to the model, which some models need to use tools.
-   * Signatures that a provider requires are sent back either way. On by default.
+   * How long reasoning goes back to the model, which some models need to use tools. Signatures that
+   * a provider requires are sent back regardless. `"turn"` by default.
    */
-  preserveReasoning?: boolean;
+  preserveReasoning?: ReasoningRetention;
   /** Replaces the global `fetch`, for tests. */
   fetch?: Fetch;
 }
@@ -157,7 +159,7 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
         restartTimer();
         const providerOptions = adapter.providerOptions?.(request.model);
         const { stream } = await adapter.model(request.model, transport).doStream({
-          prompt: toPrompt(request.messages, adapter),
+          prompt: toPrompt(request, adapter),
           ...(request.tools.length > 0 && {
             tools: request.tools.map((tool) => ({
               type: "function" as const,
@@ -351,12 +353,17 @@ function parseObject(text: string): Record<string, unknown> | undefined {
   }
 }
 
-function toPrompt(messages: readonly Message[], adapter: SdkAdapter): LanguageModelV4Prompt {
+function toPrompt(
+  { messages, turnStart = 0 }: ModelRequest,
+  adapter: SdkAdapter,
+): LanguageModelV4Prompt {
+  const retention = adapter.preserveReasoning ?? "turn";
   const names = new Map<string, string>();
-  return messages.flatMap((message): LanguageModelV4Message[] => {
+  return messages.flatMap((message, index): LanguageModelV4Message[] => {
     if (message.role === "assistant") {
       for (const call of message.toolCalls) names.set(call.id, wireName(call.name));
-      const content = replay(message, adapter.preserveReasoning ?? true);
+      const reasoning = retention === "game" || (retention === "turn" && index >= turnStart);
+      const content = replay(message, reasoning);
       if (content.length === 0 && adapter.skipEmptyAnswers) return [];
       return [{ role: "assistant", content }];
     }
@@ -383,7 +390,7 @@ function toPrompt(messages: readonly Message[], adapter: SdkAdapter): LanguageMo
 
 function replay(
   message: Extract<Message, { role: "assistant" }>,
-  preserveReasoning: boolean,
+  withReasoning: boolean,
 ): ReplayPart[] {
   // An answer from somewhere else has no parts of its own, only what the port describes.
   const described: AnswerPart[] = [
@@ -392,7 +399,7 @@ function replay(
   ];
   const parts = (message.providerData as AnswerPart[] | undefined) ?? described;
   return parts.flatMap((part): ReplayPart[] => {
-    if (part.type === "reasoning" && !preserveReasoning) return [];
+    if (part.type === "reasoning" && !withReasoning) return [];
     const options = part.providerOptions && { providerOptions: part.providerOptions };
     if (part.type !== "tool-call") return [{ type: part.type, text: part.text, ...options }];
     return [

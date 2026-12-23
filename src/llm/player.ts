@@ -22,6 +22,8 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
   const messages: Message[] = [];
   /** History length of the last announced turn, so that a retry does not announce it again. */
   let announced: number | undefined;
+  /** Where the current turn begins in `messages`. A retry does not move it. */
+  let turnStart = 0;
 
   return {
     async takeTurn(turn, signal) {
@@ -31,13 +33,16 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
       }
       if (announced !== start.history.length) {
         announced = start.history.length;
+        turnStart = messages.length;
         messages.push({ role: "user", content: turnMessage(start) });
       }
 
       while (!turn.over) {
         turn.report("waiting");
-        const reply = await provider.complete({ model, messages, tools: [PLAY_MOVE] }, signal, () =>
-          turn.report("thinking"),
+        const reply = await provider.complete(
+          { model, messages, turnStart, tools: [PLAY_MOVE] },
+          signal,
+          () => turn.report("thinking"),
         );
         signal.throwIfAborted();
         if (reply.text) turn.comment(reply.text);
