@@ -101,6 +101,7 @@ describe("app", () => {
         call('{"move":"e5"}'),
         { toolCalls: [] },
       ]),
+      120,
     );
     await send("e4");
     const frame = await shows("Black plays e5");

@@ -120,7 +120,7 @@ function findMove(legal: Move[], input: string): Move | "illegal_move" | "promot
   const text = input
     .trim()
     // A move number, as in `6...Nf6` or `6. Nf6`. It says nothing about which move is meant.
-    .replace(/^(?:\d+\s*(?:\.(?:\s*\.\.)?|…)|\.\.\.|…)\s*/, "")
+    .replace(/^(?:\d+\s*(?:\.(?:\s*(?:\.\.\.?|…))?|…(?:\s*\.\.\.)?)|\.\.\.|…)\s*/, "")
     // Figurines of either color stand for their letter.
     .replace(/[♔-♟]/g, (figurine) => "KQRBNPKQRBNP"[figurine.charCodeAt(0) - 0x2654] ?? figurine)
     .replace(/(\s*e\.p\.)?[+#!?.]*$/, "")

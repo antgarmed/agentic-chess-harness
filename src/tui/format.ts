@@ -37,8 +37,18 @@ export function rejectionLine(color: Color, rejection: Rejected, input?: string)
   const reason =
     rejection.reason === "no_move" ? "no readable move" : rejection.reason.replaceAll("_", " ");
   // The model wrote it: keep it to one short line.
-  const text = input?.replace(/\s+/g, " ").trim();
-  const sent = text === undefined ? "" : `"${text.length > 60 ? `${text.slice(0, 60)}…` : text}", `;
+  const text =
+    input &&
+    Array.from(
+      input
+        .replace(/\s+/g, " ")
+        .replace(/[\p{Cc}\p{Cf}]/gu, "")
+        .trim(),
+    );
+  const sent =
+    !text || text.length === 0
+      ? ""
+      : `"${text.length > 60 ? `${text.slice(0, 60).join("")}…` : text.join("")}", `;
   return `✗ ${SIDE[color]}: ${sent}${reason}${left}`;
 }
 
