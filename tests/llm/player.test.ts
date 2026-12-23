@@ -104,6 +104,22 @@ describe("conversation", () => {
     }
   });
 
+  test("draws the board for a reply without a move and for an unreadable call", async () => {
+    const { provider } = await setup([say("x"), call("{"), move("e5"), say("ok")]);
+    for (const request of [1, 2]) {
+      const sent = content(provider.requests[request]?.messages.at(-1));
+      expect(sent).toHaveProperty("board");
+      expect(sent).not.toHaveProperty("move");
+    }
+  });
+
+  test("tells the model to call again, and echoes only the start of a huge move", async () => {
+    const { provider } = await setup([move("x".repeat(1000)), move("e5"), say("ok")]);
+    const first = provider.requests[0]?.messages[0] as { content: string };
+    expect(first.content).toContain("call play_move again");
+    expect(content(provider.requests[1]?.messages.at(-1))["move"]).toBe("x".repeat(40));
+  });
+
   test("counts a reply without a move and sends a notice", async () => {
     const { provider } = await setup([say("Hmm."), move("e5"), say("ok")]);
     expect(content(provider.requests[1]?.messages.at(-1))).toMatchObject({

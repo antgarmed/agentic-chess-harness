@@ -63,7 +63,7 @@ base_url = "http://localhost:11434/v1"
 max_illegal_move_attempts_per_turn = 3
 
 [game.feedback]
-# On a rejection, repeat the refused move to the model and draw the board.
+# On a rejection, draw the board for the model and repeat its move, if one could be read.
 # detailed_rejections = true
 ```
 
