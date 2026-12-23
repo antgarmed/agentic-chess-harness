@@ -30,12 +30,23 @@ export type Message =
     }
   | { role: "tool"; toolCallId: string; content: string };
 
+/**
+ * How long the reasoning of an answer is sent back to the model: until its turn ends, for the whole
+ * game, or never.
+ */
+export type ReasoningRetention = "turn" | "game" | "off";
+
 /** Everything sent to the model. Providers keep no state between requests. */
 export interface ModelRequest {
   /** Model identifier, as the provider names it. */
   model: string;
   /** The whole conversation, oldest first. Every tool call is followed by its result. */
   messages: readonly Message[];
+  /**
+   * Index in `messages` of the first message of the current turn; what comes before belongs to
+   * earlier turns. Without it, the whole conversation is one turn.
+   */
+  turnStart?: number;
   /** Tools the model may call. */
   tools: readonly ToolDefinition[];
 }

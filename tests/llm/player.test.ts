@@ -77,6 +77,25 @@ describe("conversation", () => {
     expect(events.filter((event) => event.type === "comment")).toHaveLength(3);
   });
 
+  test("marks where each turn starts, through rejections and the closing comment", async () => {
+    const { provider, human } = await setup([
+      move("Ke4", "1"),
+      say("Let me think."),
+      move("c5", "2"),
+      say("Your move."),
+      move("d6", "3"),
+      say("Solid."),
+    ]);
+    human.submit("Nf3");
+    await flush();
+    const starts = provider.requests.map((request) => request.turnStart);
+    expect(starts.slice(0, 4)).toEqual([1, 1, 1, 1]);
+    const next = provider.requests[4];
+    const announced = (next?.messages.length ?? 0) - 1;
+    expect(starts.slice(4)).toEqual([announced, announced]);
+    expect(content(next?.messages[next.turnStart ?? 0])).toMatchObject({ type: "turn" });
+  });
+
   test("says the turn is over once a move is accepted, and keeps the tool", async () => {
     const { provider } = await setup([move("e5"), say("ok")]);
     const closing = provider.requests[1];
