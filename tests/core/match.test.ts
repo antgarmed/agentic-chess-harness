@@ -30,10 +30,10 @@ function manualPlayer() {
   return { player, turns, last };
 }
 
-function setup(maxIllegalAttempts = {}) {
+function setup(maxIllegalAttempts = {}, fen?: string) {
   const white = manualPlayer();
   const black = manualPlayer();
-  const match = createMatch(createGame({ maxIllegalAttempts }), {
+  const match = createMatch(createGame({ maxIllegalAttempts, ...(fen && { fen }) }), {
     white: white.player,
     black: black.player,
   });
@@ -73,7 +73,7 @@ describe("turns", () => {
     white.last().turn.play("e5");
     white.last().turn.miss();
     expect(white.last().turn.over).toBe(true);
-    expect(match.snapshot()).toMatchObject({ thinking: false, game: { status: "finished" } });
+    expect(match.snapshot()).toMatchObject({ game: { status: "finished" } });
     expect(events.filter((event) => event.type === "rejected")).toHaveLength(2);
 
     white.last().end();
@@ -89,12 +89,12 @@ describe("errors", () => {
     white.last().turn.play("e5");
     white.last().fail(new Error("network"));
     await flush();
-    expect(match.snapshot()).toMatchObject({ thinking: false, game: { illegalAttempts: 1 } });
+    expect(match.snapshot()).toMatchObject({ game: { illegalAttempts: 1 } });
     expect(match.snapshot().error?.message).toBe("network");
 
     match.retry();
     expect(white.turns).toHaveLength(2);
-    expect(match.snapshot()).toMatchObject({ thinking: true });
+    expect(match.snapshot()).toMatchObject({ thinking: "white" });
     expect(match.snapshot().error).toBeUndefined();
   });
 
@@ -159,7 +159,7 @@ describe("human player", () => {
 
     expect(human.submit("e5")).toMatchObject({ status: "rejected" });
     await flush();
-    expect(match.snapshot().thinking).toBe(true);
+    expect(match.snapshot().thinking).toBe("white");
     expect(human.submit("e4")).toMatchObject({ status: "accepted" });
     expect(human.submit("d4")).toBeUndefined();
     await flush();
@@ -171,6 +171,93 @@ describe("human player", () => {
     const match = createMatch(createGame(), { white: human, black: human });
     match.start();
     match.dispose();
+    expect(human.submit("e4")).toBeUndefined();
+  });
+});
+
+describe("lifecycle", () => {
+  test("start and retry do nothing while a turn is running", () => {
+    const { match, white } = setup();
+    match.start();
+    match.retry();
+    expect(white.turns).toHaveLength(1);
+  });
+
+  test("emits the accepted move", () => {
+    const { white, events } = setup();
+    white.last().turn.play("e4");
+    expect(events).toContainEqual({
+      type: "move",
+      color: "white",
+      move: { san: "e4", uci: "e2e4" },
+    });
+  });
+
+  test("says who is thinking while a player closes its turn", () => {
+    const { match, white } = setup();
+    white.last().turn.play("e4");
+    expect(match.snapshot()).toMatchObject({ thinking: "white", game: { turn: "black" } });
+  });
+
+  test("gives no further turn after checkmate", async () => {
+    const { match, white, black } = setup({}, "7k/8/6K1/8/8/8/8/R7 w - - 0 1");
+    white.last().turn.play("Ra8");
+    white.last().end();
+    await flush();
+    expect(match.snapshot().error).toBeUndefined();
+    expect(match.snapshot().thinking).toBeUndefined();
+    expect(black.turns).toHaveLength(0);
+  });
+
+  test("resigning during the closing comment aborts it", async () => {
+    const { match, white, black } = setup();
+    white.last().turn.play("e4");
+    match.resign("black");
+    expect(white.last().signal.aborted).toBe(true);
+    white.last().end();
+    await flush();
+    expect(black.turns).toHaveLength(0);
+  });
+
+  test("resigning while paused clears the error", async () => {
+    const { match, white } = setup();
+    white.last().fail(new Error("network"));
+    await flush();
+    match.resign("white");
+    expect(match.snapshot().error).toBeUndefined();
+  });
+
+  test("a listener that disposes before the turn starts stops the player from being asked", () => {
+    const white = manualPlayer();
+    const match = createMatch(createGame(), { white: white.player, black: white.player });
+    match.subscribe(() => match.dispose());
+    match.start();
+    expect(white.turns).toHaveLength(0);
+  });
+
+  test("a throwing listener does not stop the match", () => {
+    const white = manualPlayer();
+    const failures: unknown[] = [];
+    const match = createMatch(
+      createGame(),
+      { white: white.player, black: white.player },
+      { onListenerError: (thrown) => failures.push(thrown) },
+    );
+    match.subscribe(() => {
+      throw new Error("render");
+    });
+    match.start();
+    expect(white.last().turn.play("e4")).toMatchObject({ status: "accepted" });
+    expect(failures.length).toBeGreaterThan(0);
+  });
+
+  test("an already cancelled signal rejects the human turn", async () => {
+    const human = createHumanPlayer();
+    const controller = new AbortController();
+    controller.abort();
+    const { white } = setup();
+    const taken = human.takeTurn(white.last().turn, controller.signal);
+    expect(await taken.catch((reason: Error) => reason.message)).toBe("Turn cancelled");
     expect(human.submit("e4")).toBeUndefined();
   });
 });

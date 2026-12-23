@@ -38,7 +38,17 @@ export function createGame(options: GameOptions = {}): Game {
 
   const history: PlayedMove[] = [];
   let illegalAttempts = 0;
-  let outcome: Outcome | undefined = boardOutcome(chess);
+  // Repetitions are counted here: chess.js tells apart positions that differ only in an en passant
+  // capture that is not legal, which FIDE counts as the same position.
+  const seen = new Map<string, number>();
+  function recordPosition(): number {
+    const position = chess.fen().split(" ").slice(0, 4).join(" ");
+    const times = (seen.get(position) ?? 0) + 1;
+    seen.set(position, times);
+    return times;
+  }
+  recordPosition();
+  let outcome: Outcome | undefined = boardOutcome(chess, 1);
 
   const sideToMove = (): Color => (chess.turn() === "w" ? "white" : "black");
 
@@ -63,7 +73,7 @@ export function createGame(options: GameOptions = {}): Game {
       const played = { san: found.san, uci: found.lan };
       history.push(played);
       illegalAttempts = 0;
-      outcome = boardOutcome(chess);
+      outcome = boardOutcome(chess, recordPosition());
       return { status: "accepted", ...played };
     },
 
@@ -103,7 +113,10 @@ function findMove(legal: Move[], input: string): Move | "illegal_move" | "promot
     // Not UCI after all if nothing matched: fall through, as no SAN move has this shape.
   }
 
-  const san = normalizeSan(text);
+  // The promotion piece may be lowercase, as in UCI.
+  const san = normalizeSan(
+    text.replace(/(?<=[18]=?)[qrbn](?=[+#]?[!?]*$)/, (p) => p.toUpperCase()),
+  );
   const move = legal.find((candidate) => normalizeSan(candidate.san) === san);
   if (move) return move;
   const needsPiece = legal.some(
@@ -116,18 +129,18 @@ function findMove(legal: Move[], input: string): Move | "illegal_move" | "promot
 function normalizeSan(san: string): string {
   return san
     .replace(/[+#]?[!?]*$/, "")
-    .replace("=", "")
+    .replace(/=(?=[QRBN]$)/, "")
     .replace(/^0-0(-0)?$/, (castle) => castle.replaceAll("0", "O"));
 }
 
-function boardOutcome(chess: Chess): Outcome | undefined {
+function boardOutcome(chess: Chess, repetitions: number): Outcome | undefined {
   // Checkmate goes first: it wins even on the move that would also complete a draw rule.
   if (chess.isCheckmate()) {
     return { kind: "checkmate", winner: chess.turn() === "w" ? "black" : "white" };
   }
   if (chess.isStalemate()) return { kind: "draw", reason: "stalemate" };
   if (chess.isInsufficientMaterial()) return { kind: "draw", reason: "insufficient_material" };
-  if (chess.isThreefoldRepetition()) return { kind: "draw", reason: "threefold_repetition" };
+  if (repetitions >= 3) return { kind: "draw", reason: "threefold_repetition" };
   if (chess.isDrawByFiftyMoves()) return { kind: "draw", reason: "fifty_moves" };
   return undefined;
 }

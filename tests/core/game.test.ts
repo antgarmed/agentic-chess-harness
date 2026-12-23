@@ -24,7 +24,7 @@ describe("moves", () => {
     );
   });
 
-  test.each(["e5", "Ke2", "--", "", "I play e2e4", "e2-e4", "Pe4", "e2e4q"])(
+  test.each(["e5", "Ke2", "--", "", "I play e2e4", "e2-e4", "Pe4", "e2e4q", "=e4"])(
     "rejects %p without changing the position",
     (move) => {
       const game = createGame();
@@ -45,7 +45,7 @@ describe("moves", () => {
     expect(game.submitMove(move)).toMatchObject({ reason: "promotion_required" });
   });
 
-  test.each(["e7e8q", "e7e8Q", "e8=Q", "e8Q"])("promotes with %p", (move) => {
+  test.each(["e7e8q", "e7e8Q", "e8=Q", "e8Q", "e8=q", "e8q"])("promotes with %p", (move) => {
     const game = createGame({ fen: "8/4P3/8/8/8/2k5/8/4K3 w - - 0 1" });
     expect(game.submitMove(move)).toMatchObject({ status: "accepted", uci: "e7e8q" });
   });
@@ -101,6 +101,23 @@ describe("outcomes", () => {
     expect(game.snapshot().status).toBe("active");
     play(game, "Ng8");
     expect(game.snapshot().outcome).toEqual({ kind: "draw", reason: "threefold_repetition" });
+  });
+
+  test("counts a position again when its only en passant capture was illegal", () => {
+    const game = createGame({ fen: "8/8/8/8/k2p3R/8/4P3/4K3 w - - 0 1" });
+    play(game, "e4 Kb5 Rh5+ Ka4 Rh4 Kb5 Rh5+ Ka4 Rh4");
+    expect(game.snapshot().outcome).toEqual({ kind: "draw", reason: "threefold_repetition" });
+  });
+
+  test("keeps its own copy of the limits and of the history", () => {
+    const maxIllegalAttempts = { white: 1 };
+    const game = createGame({ maxIllegalAttempts });
+    const before = game.snapshot();
+    maxIllegalAttempts.white = 5;
+    play(game, "e4 e5");
+    game.miss();
+    expect(game.snapshot().outcome?.kind).toBe("illegal_attempts");
+    expect(before.history).toHaveLength(0);
   });
 
   test("checkmate beats the fifty move rule", () => {

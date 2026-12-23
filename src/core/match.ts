@@ -4,8 +4,8 @@ import type { Color, GameSnapshot, MoveResult, PlayedMove, Rejected } from "./ty
 
 export interface MatchSnapshot {
   readonly game: GameSnapshot;
-  /** A player is working on its turn. */
-  readonly thinking: boolean;
+  /** The side whose player is still working. After a move it can differ from `game.turn`. */
+  readonly thinking?: Color;
   /** Technical error that paused the match. `retry` resumes it. */
   readonly error?: Error;
 }
@@ -28,13 +28,29 @@ export interface Match {
   subscribe(listener: (event: MatchEvent) => void): () => void;
 }
 
+export interface MatchOptions {
+  /** Receives what a listener throws. By default it is rethrown outside the match. */
+  onListenerError?: (error: unknown) => void;
+}
+
 interface RunningTurn {
+  readonly color: Color;
   readonly handle: Turn;
   readonly controller: AbortController;
   expired: boolean;
 }
 
-export function createMatch(game: Game, players: Readonly<Record<Color, Player>>): Match {
+export function createMatch(
+  game: Game,
+  players: Readonly<Record<Color, Player>>,
+  options: MatchOptions = {},
+): Match {
+  const onListenerError =
+    options.onListenerError ??
+    ((thrown: unknown) =>
+      queueMicrotask(() => {
+        throw thrown;
+      }));
   const listeners = new Set<(event: MatchEvent) => void>();
   let running: RunningTurn | undefined;
   let error: Error | undefined;
@@ -42,7 +58,14 @@ export function createMatch(game: Game, players: Readonly<Record<Color, Player>>
   let disposed = false;
 
   function emit(event: MatchEvent): void {
-    for (const listener of listeners) listener(event);
+    for (const listener of listeners) {
+      // A broken view must not leave a turn half done.
+      try {
+        listener(event);
+      } catch (thrown) {
+        onListenerError(thrown);
+      }
+    }
   }
 
   function createTurn(color: Color): RunningTurn {
@@ -67,6 +90,7 @@ export function createMatch(game: Game, players: Readonly<Record<Color, Player>>
     }
 
     const current: RunningTurn = {
+      color,
       controller,
       expired: false,
       handle: {
@@ -165,7 +189,7 @@ export function createMatch(game: Game, players: Readonly<Record<Color, Player>>
       const snapshot = game.snapshot();
       return {
         game: snapshot,
-        thinking: running !== undefined && snapshot.status !== "finished",
+        ...(running && snapshot.status !== "finished" && { thinking: running.color }),
         ...(error && { error }),
       };
     },
