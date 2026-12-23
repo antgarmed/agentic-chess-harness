@@ -73,7 +73,7 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
       let recorded = 0;
 
       return {
-        async complete(request, signal) {
+        async complete(request, signal, onProgress) {
           const fresh = request.messages.slice(recorded);
           write("model_request", {
             // Answers of the model are already there, as `model_response`.
@@ -93,7 +93,7 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
           signal.addEventListener("abort", cancel, { once: true });
 
           try {
-            const response = await provider.complete(request, signal);
+            const response = await provider.complete(request, signal, onProgress);
             if (!settled) write("model_response", { ...response, ms: ms() });
             return response;
           } catch (error) {

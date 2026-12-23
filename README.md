@@ -63,6 +63,7 @@ type = "openai-compatible"
 base_url = "http://localhost:11434/v1"
 # Name of the environment variable that holds the key, if the server needs one.
 # api_key_env = "OPENAI_API_KEY"
+# Longest silence from the server: before an answer starts and while it arrives.
 # timeout_seconds = 120
 # Send the model's reasoning back to it. Some models need it to use tools.
 # Turn it off if the server rejects reasoning_content.
@@ -84,6 +85,13 @@ max_illegal_move_attempts_per_turn = 3
 The API key never goes in the file: `api_key_env` names the environment variable that has it.
 `google` requires it and needs no `base_url`. For Gemma models, Google's SDK sends the system prompt
 at the start of the first user message.
+
+Answers are streamed. While the model has sent nothing, the status says
+`Waiting for the model…`; from its first reasoning, text or tool call it says `Black is thinking…`,
+both with the seconds since the request. While an answer arrives, a `/` next to them turns into
+`\` and back; a still one means that nothing is coming. A provider that hides the reasoning of its model keeps
+saying it is waiting while the model thinks. `timeout_seconds` limits silence, not the whole answer,
+so a slow model that keeps sending is not cut off.
 
 The model loses the game after `max_illegal_move_attempts_per_turn` rejected attempts in one turn.
 You have no limit. Technical errors (network, rate limits, credentials) never count: they pause

@@ -4,6 +4,7 @@ import {
   ProviderError,
   type ModelRequest,
 } from "../../src/llm/index.ts";
+import { events, trickle } from "./sse.ts";
 
 const request: ModelRequest = {
   model: "m",
@@ -16,11 +17,15 @@ const request: ModelRequest = {
   tools: [{ name: "play_move", description: "d", parameters: { type: "object" } }],
 };
 
-function provider(respond: (init: RequestInit) => Response | Promise<Response>, apiKey?: string) {
+function provider(
+  respond: (init: RequestInit) => Response | Promise<Response>,
+  apiKey?: string,
+  timeoutMs = 50,
+) {
   const urls: string[] = [];
   const made = createOpenAiCompatibleProvider({
     baseUrl: "http://host/v1/",
-    timeoutMs: 50,
+    timeoutMs,
     ...(apiKey && { apiKey }),
     fetch: async (url, init) => {
       urls.push(url);
@@ -30,11 +35,19 @@ function provider(respond: (init: RequestInit) => Response | Promise<Response>, 
   return { made, urls };
 }
 
-const answer = (message: unknown, finish = "stop") =>
-  Response.json({
-    choices: [{ message, finish_reason: finish }],
-    usage: { prompt_tokens: 3, completion_tokens: 2 },
-  });
+const answer = (message: Record<string, unknown>, finish = "stop") => {
+  const calls = message["tool_calls"] as object[] | undefined;
+  const delta = {
+    ...message,
+    ...(calls && { tool_calls: calls.map((call, index) => ({ index, ...call })) }),
+  };
+  return events([
+    { choices: [{ delta }] },
+    { choices: [{ delta: {}, finish_reason: finish }] },
+    { choices: [], usage: { prompt_tokens: 3, completion_tokens: 2 } },
+    "[DONE]",
+  ]);
+};
 
 const complete = (made: ReturnType<typeof provider>["made"]) =>
   made.complete(request, new AbortController().signal);
@@ -59,6 +72,8 @@ describe("request", () => {
     expect(sent.headers).toMatchObject({ authorization: "Bearer secret" });
     expect(JSON.parse(sent.body as string)).toEqual({
       model: "m",
+      stream: true,
+      stream_options: { include_usage: true },
       messages: [
         { role: "system", content: "s" },
         {
@@ -185,10 +200,12 @@ describe("response", () => {
 
   test("ignores extra fields filled in an unusual way", async () => {
     const { made, urls } = provider(() =>
-      Response.json({
-        choices: [{ message: { role: "model", reasoning: { effort: "x" }, content: "hi" } }],
-        usage: { total_tokens: 3 },
-      }),
+      events([
+        { effective_sampler_parameters: {} },
+        { choices: [{ delta: { role: "model", reasoning: { effort: "x" }, content: "hi" } }] },
+        { choices: [{ delta: {}, finish_reason: "stop" }], usage: { total_tokens: 3 } },
+        "[DONE]",
+      ]),
     );
     expect(await complete(made)).toMatchObject({ text: "hi", toolCalls: [] });
     expect(await complete(made)).not.toHaveProperty("usage");
@@ -214,10 +231,13 @@ describe("response", () => {
     { choices: [{ finish_reason: "error", error: { message: "upstream secret down" } }] },
     { choices: [{ finish_reason: "error", message: { content: "" } }] },
   ])("treats a failure inside a successful answer as technical", async (body) => {
-    const { made } = provider(() => Response.json(body), "secret");
-    const error = await complete(made).catch((thrown: ProviderError) => thrown);
-    expect(error).toBeInstanceOf(ProviderError);
-    expect((error as ProviderError).message).not.toContain("secret");
+    for (const respond of [() => Response.json(body), () => events([body])]) {
+      const { made } = provider(respond, "secret");
+      const error = await complete(made).catch((thrown: ProviderError) => thrown);
+      expect(error).toBeInstanceOf(ProviderError);
+      expect((error as ProviderError).message).toStartWith("The server failed: ");
+      expect((error as ProviderError).message).not.toContain("secret");
+    }
   });
 
   test("keeps the key out of network errors", async () => {
@@ -234,8 +254,9 @@ describe("response", () => {
   });
 
   test.each([
-    ["not JSON", () => new Response("<html>")],
-    ["no message", () => Response.json({ choices: [] })],
+    ["not a stream", () => new Response("<html>")],
+    ["plain JSON", () => Response.json({ choices: [{ message: { content: "hi" } }] })],
+    ["an event that is not JSON", () => events(["<html>"])],
     ["cut off", () => answer({ content: "Nf" }, "length")],
     ["nameless call", () => answer({ tool_calls: [{ id: "1" }] })],
   ])("rejects an answer that is %s", async (_, respond) => {
@@ -256,6 +277,106 @@ describe("response", () => {
     const { made } = provider(hang);
     const pending = made.complete(request, controller.signal).catch((thrown: unknown) => thrown);
     controller.abort(reason);
+    expect(await pending).toBe(reason);
+  });
+});
+
+describe("streaming", () => {
+  const event = (delta: object, finish?: string) =>
+    `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`;
+  const silent = [": keep-alive\n\n", event({ role: "assistant", content: "" })];
+
+  /** Completes against `respond` and records when the answer started. */
+  async function run(respond: () => Response, timeoutMs?: number) {
+    let reports = 0;
+    const { made } = provider(respond, undefined, timeoutMs);
+    const result = await made
+      .complete(request, new AbortController().signal, () => (reports += 1))
+      .catch((error: ProviderError) => error);
+    return { result, reports };
+  }
+
+  test.each([
+    ["reasoning", { reasoning: "hm" }],
+    ["text", { content: "hm" }],
+    ["a tool call", { tool_calls: [{ index: 0, function: { name: "play_move" } }] }],
+  ])("reports each piece of content, here %s", async (_, delta) => {
+    const answered = (pieces: string[]) =>
+      run(() => trickle([...silent, ...pieces, event({}, "stop")], 1, true), 5000);
+    const once = await answered([event(delta)]);
+    const twice = await answered([event(delta), event({ reasoning: "more" })]);
+    expect(once.reports).toBeGreaterThan(0);
+    expect(twice.reports).toBe(once.reports + 1);
+  });
+
+  test("does not start on keep-alives and empty pieces", async () => {
+    const { result, reports } = await run(() => trickle(silent, 1));
+    expect(reports).toBe(0);
+    expect(result).toMatchObject({ code: "timeout", message: "No answer after 0.05 s" });
+  });
+
+  test("lets an answer that keeps coming take longer than the timeout", async () => {
+    const pieces = Array.from({ length: 8 }, () => event({ reasoning: "a" }));
+    // Nine pieces 100 ms apart take longer than the 500 ms allowed for one silence.
+    const { result } = await run(
+      () => trickle([...pieces, event({ content: "go" }, "stop")], 100, true),
+      500,
+    );
+    expect(result).toMatchObject({ text: "go" });
+  });
+
+  test("times out when the answer stops", async () => {
+    const { result } = await run(() => trickle([event({ content: "Nf" })], 1), 500);
+    expect(result).toMatchObject({ code: "timeout", message: "The answer stopped for 0.5 s" });
+  });
+
+  test("never returns a call of an answer that was cut off", async () => {
+    const call = { index: 0, function: { name: "play_move", arguments: '{"move":"e5"}' } };
+    const { result } = await run(() => trickle([event({ tool_calls: [call] })], 1, true), 5000);
+    expect(result).toMatchObject({
+      code: "network",
+      message: "The answer was cut off before it was complete",
+    });
+  });
+
+  test("does not wait for the connection to close after the answer", async () => {
+    const { result } = await run(
+      () => trickle([event({ content: "go" }, "stop"), "data: [DONE]\n\n"], 1),
+      5000,
+    );
+    expect(result).toMatchObject({ text: "go" });
+  });
+
+  test("accepts an empty error field", async () => {
+    const chunk = { choices: [{ delta: { content: "go" }, finish_reason: "stop" }], error: null };
+    const { result } = await run(() => events([chunk, "[DONE]"]));
+    expect(result).toMatchObject({ text: "go" });
+  });
+
+  test("does not take an empty finish reason for the end", async () => {
+    const { result } = await run(() => trickle([event({ content: "Nf" }, "")], 1, true), 5000);
+    expect(result).toMatchObject({ code: "network" });
+  });
+
+  test("keeps the message of a failure sent as an object of its own", async () => {
+    const { result } = await run(() => events([{ object: "error", message: "overloaded" }]));
+    expect(result).toMatchObject({ message: "The server failed: overloaded" });
+  });
+
+  test("puts together events split across packets", async () => {
+    const whole = event({ content: "go" }, "stop").replaceAll("\n", "\r\n");
+    // One character at a time, so the whole event takes far longer than the usual timeout.
+    const { result } = await run(() => trickle([...whole], 2, true), 5000);
+    expect(result).toMatchObject({ text: "go" });
+  });
+
+  test("throws the abort reason when cancelled midway", async () => {
+    const controller = new AbortController();
+    const reason = new Error("cancelled");
+    const { made } = provider(() => trickle([event({ content: "Nf" })], 1), undefined, 5000);
+    const pending = made
+      .complete(request, controller.signal, () => controller.abort(reason))
+      .catch((thrown: unknown) => thrown);
     expect(await pending).toBe(reason);
   });
 });

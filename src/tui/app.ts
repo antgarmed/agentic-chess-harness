@@ -20,6 +20,9 @@ export interface AppOptions {
 
 const HELP = "Type a move (e4, Nf3, O-O). Commands: /new /resign /retry /quit";
 
+/** Pieces can come faster than the screen is drawn, which would make the mark look still. */
+const BEAT_MS = 100;
+
 /** Room for the title, the board, two lines of status and the input. */
 const MIN_WIDTH = 40;
 const MIN_HEIGHT = 13;
@@ -56,10 +59,17 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   let lines: string[];
   let notice: string | undefined;
   let modelRejections: number;
+  /** When the model was last asked. */
+  let askedAt = 0;
+  /** Turns over while the answer of the model arrives, and stands still when it stalls. */
+  let beat: "/" | "\\" = "/";
+  let beatAt = 0;
+  /** Attempts the model had left after its last rejection. */
+  let attemptsLeft: number | undefined;
   let warned: boolean;
 
   function statusText(): string {
-    const { game, thinking, error } = session.match.snapshot();
+    const { game, thinking, activity, error } = session.match.snapshot();
     if (game.outcome) {
       const usage = session.usage();
       const tokens = usage ? `, ${usage.inputTokens} tokens in, ${usage.outputTokens} out` : "";
@@ -69,9 +79,18 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     if (error) return `Type /retry to ask again, or /new.\n${error.message.replace(/\s+/g, " ")}`;
     if (notice) return notice;
     if (thinking === "black") {
-      return game.turn === "black"
-        ? "Black is thinking…"
-        : "Black is finishing its turn, wait to move…";
+      if (game.turn !== "black") return "Black is finishing its turn, wait to move…";
+      // Attempts are counted per turn, so both figures belong to this one.
+      const tries = game.illegalAttempts;
+      const attempt =
+        tries > 0 && attemptsLeft !== undefined
+          ? ` (attempt ${tries + 1} of ${tries + attemptsLeft})`
+          : "";
+      if (!activity) return `Black is thinking…${attempt}`;
+      const seconds = `${Math.floor((Date.now() - askedAt) / 1000)} s`;
+      return activity === "waiting"
+        ? `Waiting for the model… ${seconds}${attempt}`
+        : `Black is thinking… ${seconds} ${beat}${attempt}`;
     }
     return "Your move (white).";
   }
@@ -103,7 +122,16 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
       lines.push(`   “${event.text}”`);
     } else if (event.type === "rejected" && event.color === "black") {
       modelRejections += 1;
+      attemptsLeft = event.rejection.attemptsLeft;
       lines.push(rejectionLine(event.color, event.rejection, event.input));
+    } else if (event.type === "activity" && event.activity === "waiting") {
+      askedAt = Date.now();
+      beat = "/";
+      beatAt = 0;
+    } else if (event.type === "activity" && Date.now() - beatAt >= BEAT_MS) {
+      // The first piece of an answer only starts the mark.
+      if (beatAt !== 0) beat = beat === "/" ? "\\" : "/";
+      beatAt = Date.now();
     } else if (event.type === "late_error") {
       lines.push(`! ${event.error.message}`);
     }
@@ -151,7 +179,14 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     if (key.name === "pageup") transcript.scrollBy(-transcript.height);
     else if (key.name === "pagedown") transcript.scrollBy(transcript.height);
   });
-  renderer.once("destroy", () => session.match.dispose());
+  // Keeps the seconds of a request moving while nothing else happens.
+  const clock = setInterval(() => {
+    if (session.match.snapshot().activity) draw();
+  }, 1000);
+  renderer.once("destroy", () => {
+    clearInterval(clock);
+    session.match.dispose();
+  });
   input.focus();
   newGame();
 }

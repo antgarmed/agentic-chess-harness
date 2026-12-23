@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import { version } from "../../package.json";
 import {
@@ -6,6 +6,7 @@ import {
   createMockProvider,
   ProviderError,
   type ModelProvider,
+  type ModelResponse,
 } from "../../src/llm/index.ts";
 import { createSessionFactory } from "../../src/session.ts";
 import { mountApp } from "../../src/tui/app.ts";
@@ -81,6 +82,33 @@ describe("app", () => {
     await send("/new");
     await setup.waitForFrame((frame) => frame.includes("Your move"));
     expect(calls).toBe(1);
+  });
+
+  test("tells a silent model from one that is answering, with the seconds", async () => {
+    let start = () => {};
+    let reply: (response: ModelResponse) => void = () => {};
+    setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    await open({
+      complete: (_request, _signal, onStart) =>
+        new Promise((resolve) => {
+          start = () => onStart?.();
+          reply = resolve;
+        }),
+    });
+    await send("e4");
+    await shows("Waiting for the model… 0 s");
+    setSystemTime(new Date("2026-01-01T00:00:12Z"));
+    // The clock redraws once a second.
+    await Bun.sleep(1100);
+    await shows("Waiting for the model… 12 s");
+    start();
+    await shows("Black is thinking… 12 s /");
+    setSystemTime(new Date("2026-01-01T00:00:12.200Z"));
+    start();
+    await shows("Black is thinking… 12 s \\");
+    reply({ toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e4"}' }] });
+    await shows("Waiting for the model… 0 s (attempt 2 of 3)");
+    setSystemTime();
   });
 
   test("retries after a long error without losing the input line", async () => {

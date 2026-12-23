@@ -328,3 +328,22 @@ describe("listeners", () => {
     expect(first.turn.over).toBe(true);
   });
 });
+
+describe("activity", () => {
+  test("shows what the running turn reported and forgets it with the turn", async () => {
+    const { match, white, events } = setup();
+    expect(match.snapshot()).not.toHaveProperty("activity");
+    const { turn } = white.last();
+    turn.report("waiting");
+    turn.report("thinking");
+    expect(match.snapshot().activity).toBe("thinking");
+    expect(events.at(-1)).toEqual({ type: "activity", color: "white", activity: "thinking" });
+
+    turn.play("e4");
+    white.last().end();
+    await flush();
+    expect(match.snapshot()).not.toHaveProperty("activity");
+    turn.report("thinking");
+    expect(match.snapshot()).not.toHaveProperty("activity");
+  });
+});

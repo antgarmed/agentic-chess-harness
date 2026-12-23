@@ -225,3 +225,9 @@ describe("technical errors", () => {
     expect(roles(provider.requests[2]?.messages)).toBe("system user assistant tool user");
   });
 });
+
+test("reports each request as waiting until its answer starts", async () => {
+  const { events } = await setup([say("hm"), move("e5"), say("ok")]);
+  const reported = events.flatMap((event) => (event.type === "activity" ? [event.activity] : []));
+  expect(reported).toEqual(["waiting", "thinking", "waiting", "thinking", "waiting", "thinking"]);
+});

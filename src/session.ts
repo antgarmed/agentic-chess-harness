@@ -50,8 +50,8 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
     const connection = recorder ? recorder.provider(settings.provider) : settings.provider;
     let usage: TokenUsage | undefined;
     const provider: ModelProvider = {
-      async complete(request, signal) {
-        const response = await connection.complete(request, signal);
+      async complete(request, signal, onProgress) {
+        const response = await connection.complete(request, signal, onProgress);
         if (response.usage) {
           usage = {
             inputTokens: (usage?.inputTokens ?? 0) + response.usage.inputTokens,

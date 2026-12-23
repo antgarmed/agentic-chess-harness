@@ -7,7 +7,7 @@ export type ProviderConfig = {
   name: string;
   /** Environment variable with the API key, when the provider needs one. */
   apiKeyEnv?: string;
-  /** Limit for one request. */
+  /** Longest silence accepted from the server while it answers one request. */
   timeoutMs: number;
   /** Whether the reasoning of the model is sent back to it. */
   preserveReasoning: boolean;
@@ -53,6 +53,7 @@ type = "openai-compatible"
 base_url = "http://localhost:11434/v1"
 # Name of the environment variable that holds the key, if the server needs one.
 # api_key_env = "OPENAI_API_KEY"
+# Longest silence from the server: before an answer starts and while it arrives.
 # timeout_seconds = 120
 # Send the model's reasoning back to it. Some models need it to use tools.
 # Turn it off if the server rejects reasoning_content.

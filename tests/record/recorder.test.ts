@@ -10,6 +10,7 @@ import {
 } from "../../src/llm/index.ts";
 import { createSessionFactory } from "../../src/session.ts";
 import type { Session } from "../../src/tui/session.ts";
+import { trickle } from "../llm/sse.ts";
 
 let directory: string;
 beforeEach(() => {
@@ -227,5 +228,81 @@ describe("game file", () => {
     await settle();
     expect(session.recordingError()).toBeInstanceOf(Error);
     expect(session.match.snapshot().game.history.map((played) => played.san)).toEqual(["e4", "e5"]);
+  });
+});
+
+describe("streamed answers", () => {
+  const event = (delta: object, finish?: string) =>
+    `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`;
+  const call = {
+    index: 0,
+    id: "1",
+    function: { name: "play_move", arguments: '{"move":"e5"}' },
+  };
+
+  /** A game against a server that answers every request as `respond` says. */
+  function play(respond: () => Response, timeoutMs = 5000) {
+    const session = open(
+      createOpenAiCompatibleProvider({
+        baseUrl: "http://host/v1",
+        timeoutMs,
+        fetch: () => Promise.resolve(respond()),
+      }),
+    );
+    const activity: string[] = [];
+    session.match.subscribe((happened) => {
+      if (happened.type === "activity") activity.push(happened.activity);
+    });
+    session.human.submit("e4");
+    return { session, activity };
+  }
+
+  const logged = (type: string) => lines().find((line) => line["type"] === type);
+
+  test("are saved whole, with their reasoning, and still report progress", async () => {
+    const pieces = [
+      event({ reasoning: "Sici" }),
+      event({ reasoning: "lian." }),
+      event({ tool_calls: [call] }, "tool_calls"),
+      "data: [DONE]\n\n",
+    ];
+    const { activity } = play(() => trickle(pieces, 1));
+    await Bun.sleep(100);
+
+    expect(activity.slice(0, 3)).toEqual(["waiting", "thinking", "thinking"]);
+    expect(logged("model_response")).toMatchObject({
+      providerData: [
+        { type: "reasoning", text: "Sicilian." },
+        { type: "tool-call", name: "play_move" },
+      ],
+      toolCalls: [{ name: "play_move", arguments: '{"move":"e5"}' }],
+    });
+  });
+
+  test("that stop are saved as a timeout", async () => {
+    play(() => trickle([event({ reasoning: "hm" })], 1), 200);
+    await Bun.sleep(500);
+    expect(logged("model_error")).toMatchObject({
+      code: "timeout",
+      message: "The answer stopped for 0.2 s",
+    });
+    expect(types()).not.toContain("model_response");
+  });
+
+  test("that are cut off are saved as such, without the move", async () => {
+    play(() => trickle([event({ tool_calls: [call] })], 1, true));
+    await Bun.sleep(100);
+    expect(logged("model_error")).toMatchObject({ code: "network" });
+    expect(types()).not.toContain("model_response");
+    expect(types().filter((type) => type === "move_played")).toHaveLength(1);
+  });
+
+  test("that are interrupted by the user are saved as cancelled, once", async () => {
+    const { session } = play(() => trickle([event({ reasoning: "hm" })], 1));
+    await Bun.sleep(50);
+    session.match.resign("white");
+    await Bun.sleep(50);
+    expect(types().slice(-3)).toEqual(["model_request", "model_error", "game_finished"]);
+    expect(logged("model_error")).toMatchObject({ code: "cancelled" });
   });
 });

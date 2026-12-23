@@ -4,6 +4,7 @@ import {
   type ModelRequest,
   type ProviderError,
 } from "../../src/llm/index.ts";
+import { events } from "./sse.ts";
 
 const request: ModelRequest = {
   model: "gemini-3-flash-preview",
@@ -30,7 +31,9 @@ function provider(answer: unknown, options: { status?: number; preserveReasoning
         headers: new Headers(init.headers),
         body: JSON.parse(init.body as string) as Record<string, unknown>,
       });
-      return Promise.resolve(Response.json(answer, { status: options.status ?? 200 }));
+      return Promise.resolve(
+        options.status ? Response.json(answer, { status: options.status }) : events([answer]),
+      );
     },
   });
   return { made, sent };
@@ -80,7 +83,9 @@ describe("google", () => {
     const { made, sent } = provider(moved);
     const response = await made.complete(request, signal);
 
-    expect(sent[0]?.url).toEndWith("/v1beta/models/gemini-3-flash-preview:generateContent");
+    expect(sent[0]?.url).toEndWith(
+      "/v1beta/models/gemini-3-flash-preview:streamGenerateContent?alt=sse",
+    );
     expect(sent[0]?.headers.get("x-goog-api-key")).toBe("secret");
     expect(response.text).toBeUndefined();
     expect(response.toolCalls[0]).toMatchObject({
@@ -88,6 +93,16 @@ describe("google", () => {
       arguments: '{"move":"e5"}',
     });
     expect(response.usage).toEqual({ inputTokens: 3, outputTokens: 2 });
+  });
+
+  test("asks only models that think for their thoughts", async () => {
+    const { made, sent } = provider(moved);
+    for (const model of ["gemma-4-31b-it", "gemma-3-27b-it"]) {
+      await made.complete({ ...request, model }, signal);
+    }
+    const configs = sent.map(({ body }) => body["generationConfig"]);
+    expect(configs[0]).toMatchObject({ thinkingConfig: { includeThoughts: true } });
+    expect(configs[1]).not.toHaveProperty("thinkingConfig");
   });
 
   test("sends the reasoning and the signature back", async () => {

@@ -58,12 +58,19 @@ export interface ModelResponse {
 /** A connection to a model. */
 export interface ModelProvider {
   /**
-   * Asks the model for its next message.
+   * Asks the model for its next message. The answer arrives whole.
    *
+   * @param onProgress - Called for each piece of content as it arrives (reasoning, text or a tool
+   *   call), so that a caller can tell a silent model from one that is answering, and see that it
+   *   still is. Never called when no content arrives.
    * @throws {@link ProviderError} When no usable answer arrives.
    * @throws The reason of `signal` when it aborts.
    */
-  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelResponse>;
+  complete(
+    request: ModelRequest,
+    signal: AbortSignal,
+    onProgress?: () => void,
+  ): Promise<ModelResponse>;
 }
 
 /** Kind of technical failure. None of them counts against the model. */

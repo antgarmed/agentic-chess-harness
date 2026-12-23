@@ -20,7 +20,10 @@ export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 /** Settings every provider shares. */
 export interface ConnectionOptions {
-  /** Limit for one request, the whole answer included. */
+  /**
+   * Longest silence accepted: until the first content of an answer, and then between one piece and
+   * the next. An answer that keeps coming has no total limit, and keep-alives do not count.
+   */
   timeoutMs: number;
   /**
    * Sends the reasoning of earlier answers back to the model, which some models need to use tools.
@@ -40,14 +43,24 @@ export interface SdkAdapter extends ConnectionOptions {
   ): LanguageModelV4;
   /** Kept out of every error message. */
   apiKey?: string | undefined;
-  /**
-   * Looks at a successful answer before the SDK reads it, and may fix it in place.
-   *
-   * @returns Why the server failed to answer, when it did.
-   */
-  inspect(data: Record<string, unknown>): string | undefined;
+  /** Creates the inspector of one answer. */
+  inspector(): Inspector;
+  /** Options of the SDK package for requests to a model. */
+  providerOptions?(model: string): SharedV4ProviderOptions | undefined;
   /** Leaves out earlier answers with nothing in them, for servers that refuse them. */
   skipEmptyAnswers?: boolean;
+}
+
+/** Watches the events of one streamed answer, to tell failures of the server from answers. */
+export interface Inspector {
+  /**
+   * Looks at one event before the SDK reads it, and may fix it in place.
+   *
+   * @returns The failure the event reports, if it does.
+   */
+  event(data: Record<string, unknown>): ProviderError | undefined;
+  /** @returns Why the answer as a whole is no answer, once the stream is over. */
+  end(): ProviderError | undefined;
 }
 
 type ReplayPart =
@@ -59,7 +72,7 @@ type AnswerPart =
   | (ToolCall & { type: "tool-call"; providerOptions?: SharedV4ProviderOptions });
 
 /**
- * A {@link ModelProvider} on an AI SDK provider package. It calls the model once per request, with
+ * A {@link ModelProvider} on an AI SDK provider package. It streams one answer per request, with
  * no retries or tool loop of the SDK: those belong to the player.
  *
  * HTTP is handled here and not by the SDK, so that failures mean the same for every provider and a
@@ -72,50 +85,78 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
     adapter.apiKey ? text.replaceAll(adapter.apiKey, "[redacted]") : text;
 
   return {
-    async complete(request, signal) {
+    async complete(request, signal, onProgress) {
       signal.throwIfAborted();
-      const timeout = AbortSignal.timeout(adapter.timeoutMs);
+      const silence = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const restartTimer = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => silence.abort(), adapter.timeoutMs);
+      };
+      const cancel = AbortSignal.any([signal, silence.signal]);
       let failure: ProviderError | undefined;
+
+      const fail = (error: ProviderError) => {
+        failure = new ProviderError(error.code, redact(error.message).slice(0, 320), {
+          cause: error.cause,
+        });
+        return failure;
+      };
+      const unreachable = (url: string, thrown: unknown) => {
+        const detail = thrown instanceof Error ? thrown.message : String(thrown);
+        return fail(new ProviderError("network", `Cannot reach ${url}: ${detail}`));
+      };
 
       const transport = async (input: unknown, init?: RequestInit) => {
         const url = String(input);
-        let status: number;
-        let body: string;
+        let response: Response;
+        // Set when the body is not a stream of events, which is read whole.
+        let whole: string | undefined;
         try {
-          const response = await send(url, {
+          response = await send(url, {
             ...init,
+            signal: cancel,
             // Turns off the limit of about 300 s that Bun adds, so only `timeoutMs` applies.
             ...({ timeout: false } as object),
           });
-          status = response.status;
-          body = await response.text();
+          const json = response.headers.get("content-type")?.includes("application/json");
+          if (!response.ok || json || !response.body) whole = await response.text();
         } catch (thrown) {
-          const detail = thrown instanceof Error ? thrown.message : String(thrown);
-          failure = new ProviderError("network", redact(`Cannot reach ${url}: ${detail}`));
+          throw unreachable(url, thrown);
+        }
+        if (!response.ok) {
+          failure = httpError(response.status, redact(whole ?? ""));
           throw failure;
         }
-        if (status < 200 || status >= 300) {
-          failure = httpError(status, redact(body));
-          throw failure;
+        const inspector = adapter.inspector();
+        if (whole !== undefined || !response.body) {
+          // Some servers report a failure as plain JSON, even to a request for a stream.
+          const data = parseObject(whole ?? "");
+          throw fail(
+            (data && inspector.event(data)) ??
+              new ProviderError("bad_response", "The server did not stream the answer"),
+          );
         }
-        let data: Record<string, unknown> | undefined;
-        try {
-          data = asRecord(JSON.parse(body));
-        } catch (cause) {
-          failure = new ProviderError("bad_response", "The answer is not JSON", { cause });
-          throw failure;
-        }
-        const why = data && adapter.inspect(data);
-        if (why !== undefined) {
-          failure = new ProviderError("bad_response", redact(why).slice(0, 300));
-          throw failure;
-        }
-        return Response.json(data ?? null);
+        const events = inspectEvents(response.body, inspector, cancel, fail, (thrown) =>
+          unreachable(url, thrown),
+        );
+        return new Response(events, { headers: response.headers });
       };
 
-      let result;
+      const parts: AnswerPart[] = [];
+      let finishReason: string | undefined;
+      let input: number | undefined;
+      let output: number | undefined;
+      let started = false;
+      const content = () => {
+        restartTimer();
+        started = true;
+        onProgress?.();
+      };
       try {
-        result = await adapter.model(request.model, transport).doGenerate({
+        restartTimer();
+        const providerOptions = adapter.providerOptions?.(request.model);
+        const { stream } = await adapter.model(request.model, transport).doStream({
           prompt: toPrompt(request.messages, adapter),
           ...(request.tools.length > 0 && {
             tools: request.tools.map((tool) => ({
@@ -125,45 +166,82 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
               inputSchema: tool.parameters,
             })),
           }),
-          abortSignal: AbortSignal.any([signal, timeout]),
+          ...(providerOptions && { providerOptions }),
+          abortSignal: cancel,
         });
-      } catch (thrown) {
-        signal.throwIfAborted();
-        if (timeout.aborted) {
-          throw new ProviderError("timeout", `No answer after ${adapter.timeoutMs / 1000} s`);
-        }
-        if (failure) throw failure;
-        const detail = thrown instanceof Error ? thrown.message : String(thrown);
-        throw new ProviderError(
-          "bad_response",
-          redact(`The answer cannot be used: ${detail}`).slice(0, 300),
-        );
-      }
-      signal.throwIfAborted();
-      if (result.finishReason.unified === "length") {
-        throw new ProviderError("bad_response", "The answer was cut off by the token limit");
-      }
-
-      const parts: AnswerPart[] = [];
-      for (const part of result.content) {
-        if (part.type !== "text" && part.type !== "reasoning" && part.type !== "tool-call")
-          continue;
-        const options = part.providerMetadata && { providerOptions: part.providerMetadata };
-        parts.push(
-          part.type === "tool-call"
-            ? {
+        /** Text and reasoning still growing, by kind and by the id the SDK gives them. */
+        const open = new Map<string, Extract<AnswerPart, { text: string }>>();
+        for await (const part of stream) {
+          switch (part.type) {
+            case "text-start":
+            case "text-delta":
+            case "text-end":
+            case "reasoning-start":
+            case "reasoning-delta":
+            case "reasoning-end": {
+              const type = part.type.startsWith("text") ? "text" : "reasoning";
+              const key = `${type}:${part.id}`;
+              let block = open.get(key);
+              if (!block || part.type.endsWith("-start")) {
+                block = { type, text: "" };
+                open.set(key, block);
+                parts.push(block);
+              }
+              if (part.providerMetadata) block.providerOptions = part.providerMetadata;
+              if ("delta" in part && part.delta !== "") {
+                block.text += part.delta;
+                content();
+              }
+              break;
+            }
+            case "tool-input-start":
+            case "tool-input-delta":
+              content();
+              break;
+            case "tool-call":
+              parts.push({
                 type: part.type,
                 id: part.toolCallId,
                 name: part.toolName,
                 arguments: part.input,
-                ...options,
-              }
-            : { type: part.type, text: part.text, ...options },
+                ...(part.providerMetadata && { providerOptions: part.providerMetadata }),
+              });
+              content();
+              break;
+            case "finish":
+              finishReason = part.finishReason.unified;
+              input = part.usage.inputTokens.total;
+              output = part.usage.outputTokens.total;
+              break;
+            case "error":
+              throw part.error;
+          }
+        }
+      } catch (thrown) {
+        signal.throwIfAborted();
+        if (silence.signal.aborted) {
+          const seconds = adapter.timeoutMs / 1000;
+          throw new ProviderError(
+            "timeout",
+            started ? `The answer stopped for ${seconds} s` : `No answer after ${seconds} s`,
+          );
+        }
+        if (failure) throw failure;
+        const detail =
+          thrown instanceof Error ? thrown.message : (JSON.stringify(thrown) ?? String(thrown));
+        throw new ProviderError(
+          "bad_response",
+          redact(`The answer cannot be used: ${detail}`).slice(0, 300),
         );
+      } finally {
+        clearTimeout(timer);
       }
+      signal.throwIfAborted();
+      if (finishReason === "length") {
+        throw new ProviderError("bad_response", "The answer was cut off by the token limit");
+      }
+
       const text = parts.map((part) => (part.type === "text" ? part.text : "")).join("");
-      const input = result.usage.inputTokens.total;
-      const output = result.usage.outputTokens.total;
       const response: ModelResponse = {
         ...(text.trim() !== "" && { text }),
         toolCalls: parts.flatMap((part) =>
@@ -178,6 +256,99 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
       return response;
     },
   };
+}
+
+/**
+ * Passes on the server-sent events of `source`, after `inspector` has seen each one. The stream
+ * errors with a {@link ProviderError} when the server fails or stops before the answer is complete.
+ * It ends at `[DONE]`, even if the server keeps the connection open.
+ */
+function inspectEvents(
+  source: ReadableStream<Uint8Array>,
+  inspector: Inspector,
+  cancel: AbortSignal,
+  fail: (error: ProviderError) => ProviderError,
+  unreachable: (thrown: unknown) => ProviderError,
+): ReadableStream<Uint8Array> {
+  const reader = source.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  // Not every body ends by itself when the request is aborted.
+  const aborted = new Promise<never>((_, reject) => {
+    const abort = () => reject(new Error("Aborted"));
+    if (cancel.aborted) abort();
+    cancel.addEventListener("abort", abort, { once: true });
+  });
+  aborted.catch(() => {});
+  let buffer = "";
+  let events = 0;
+
+  /** The event to pass on, `""` for one without data, or `undefined` at the end of the answer. */
+  function inspect(event: string): string | undefined {
+    const data = event
+      .split(/\r?\n/)
+      .flatMap((line) => (line.startsWith("data:") ? [line.slice(5).trimStart()] : []))
+      .join("\n");
+    if (data === "") return "";
+    events += 1;
+    if (data === "[DONE]") return undefined;
+    const parsed = parseObject(data);
+    if (!parsed) throw fail(new ProviderError("bad_response", "The answer is not JSON"));
+    const failure = inspector.event(parsed);
+    if (failure) throw fail(failure);
+    return `data: ${JSON.stringify(parsed)}\n\n`;
+  }
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        for (;;) {
+          const { done, value } = await Promise.race([reader.read(), aborted]).catch(
+            (thrown: unknown) => {
+              throw unreachable(thrown);
+            },
+          );
+          buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+          const complete = buffer.split(/\r?\n\r?\n/);
+          // The last event of a stream may lack its blank line.
+          buffer = done ? "" : (complete.pop() ?? "");
+          let out = "";
+          let over = done;
+          for (const event of complete) {
+            const passed = inspect(event);
+            if (passed === undefined) {
+              over = true;
+              break;
+            }
+            out += passed;
+          }
+          if (out !== "") controller.enqueue(encoder.encode(out));
+          if (over) {
+            if (events === 0)
+              throw fail(new ProviderError("bad_response", "The server did not stream the answer"));
+            const failure = inspector.end();
+            if (failure) throw fail(failure);
+            controller.close();
+            void reader.cancel().catch(() => {});
+            return;
+          }
+          if (out !== "") return;
+        }
+      } catch (thrown) {
+        void reader.cancel().catch(() => {});
+        controller.error(thrown);
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+}
+
+function parseObject(text: string): Record<string, unknown> | undefined {
+  try {
+    return asRecord(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
 }
 
 function toPrompt(messages: readonly Message[], adapter: SdkAdapter): LanguageModelV4Prompt {
