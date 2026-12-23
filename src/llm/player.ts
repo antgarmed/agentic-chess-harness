@@ -32,7 +32,10 @@ export function createLlmPlayer({ provider, model }: LlmPlayerOptions): Player {
       }
 
       while (!turn.over) {
-        const reply = await provider.complete({ model, messages, tools: [PLAY_MOVE] }, signal);
+        turn.report("waiting");
+        const reply = await provider.complete({ model, messages, tools: [PLAY_MOVE] }, signal, () =>
+          turn.report("thinking"),
+        );
         signal.throwIfAborted();
         if (reply.text) turn.comment(reply.text);
         // Appended together, so the conversation never holds a call without its result.

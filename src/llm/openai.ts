@@ -1,6 +1,6 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { ModelProvider } from "./provider.ts";
-import { asRecord, createSdkProvider, type ConnectionOptions } from "./sdk.ts";
+import { ProviderError, type ModelProvider } from "./provider.ts";
+import { asRecord, createSdkProvider, type ConnectionOptions, type Inspector } from "./sdk.ts";
 
 /** Where and how to reach a Chat Completions endpoint. */
 export interface OpenAiCompatibleOptions extends ConnectionOptions {
@@ -10,7 +10,7 @@ export interface OpenAiCompatibleOptions extends ConnectionOptions {
   apiKey?: string;
 }
 
-/** A provider for any server with the OpenAI Chat Completions API. No streaming, no retries. */
+/** A provider for any server with the OpenAI Chat Completions API. No retries. */
 export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions): ModelProvider {
   return createSdkProvider({
     ...options,
@@ -20,26 +20,46 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
         baseURL: options.baseUrl.replace(/\/+$/, ""),
         ...(options.apiKey && { apiKey: options.apiKey }),
         fetch: fetch as typeof globalThis.fetch,
+        // Without it a streamed answer says nothing about the tokens spent.
+        includeUsage: true,
       })(id),
-    inspect,
+    inspector,
   });
 }
 
-function inspect(data: Record<string, unknown>): string | undefined {
-  const choices = data["choices"];
-  const choice = asRecord(Array.isArray(choices) ? choices[0] : undefined);
-  // Some servers report an upstream failure inside a successful answer. It is not the model's.
-  const failure = data["error"] ?? choice?.["error"];
-  if (failure || choice?.["finish_reason"] === "error") {
-    const detail = asRecord(failure)?.["message"];
-    return `The server failed: ${typeof detail === "string" ? detail : "no details"}`;
-  }
-  // The SDK refuses a whole answer over fields that compatible servers fill in their own way.
-  const message = asRecord(choice?.["message"]);
-  if (message) {
-    delete message["role"];
+function inspector(): Inspector {
+  let finished = false;
+  return {
+    event(data) {
+      // Some servers add chunks of their own, which the SDK refuses without a list of choices.
+      if (!Array.isArray(data["choices"]) && !data["error"]) data["choices"] = [];
+      const choice = asRecord((data["choices"] as unknown[] | undefined)?.[0]);
+      // Some servers report an upstream failure inside a successful answer. It is not the model's.
+      const failure = data["error"] ?? choice?.["error"];
+      if (failure || choice?.["finish_reason"] === "error") {
+        const detail = asRecord(failure)?.["message"];
+        return new ProviderError(
+          "bad_response",
+          `The server failed: ${typeof detail === "string" ? detail : "no details"}`,
+        );
+      }
+      if (typeof choice?.["finish_reason"] === "string") finished = true;
+      clean(data, asRecord(choice?.["delta"]));
+      return undefined;
+    },
+    end: () =>
+      finished
+        ? undefined
+        : new ProviderError("network", "The answer was cut off before it was complete"),
+  };
+}
+
+// The SDK refuses a whole answer over fields that compatible servers fill in their own way.
+function clean(data: Record<string, unknown>, delta: Record<string, unknown> | undefined): void {
+  if (delta) {
+    delete delta["role"];
     for (const field of ["reasoning", "reasoning_content"]) {
-      if (typeof message[field] !== "string") delete message[field];
+      if (typeof delta[field] !== "string") delete delta[field];
     }
   }
   const usage = asRecord(data["usage"]);
@@ -50,12 +70,11 @@ function inspect(data: Record<string, unknown>): string | undefined {
     delete data["usage"];
   }
   // Some servers send the arguments as an object.
-  const calls = message?.["tool_calls"];
+  const calls = delta?.["tool_calls"];
   for (const call of Array.isArray(calls) ? calls : []) {
     const fn = asRecord(asRecord(call)?.["function"]);
-    if (fn && typeof fn["arguments"] !== "string") {
-      fn["arguments"] = JSON.stringify(fn["arguments"] ?? {});
+    if (fn && fn["arguments"] != null && typeof fn["arguments"] !== "string") {
+      fn["arguments"] = JSON.stringify(fn["arguments"]);
     }
   }
-  return undefined;
 }

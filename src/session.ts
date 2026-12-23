@@ -17,8 +17,8 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
   return () => {
     let usage: TokenUsage | undefined;
     const provider: ModelProvider = {
-      async complete(request, signal) {
-        const response = await settings.provider.complete(request, signal);
+      async complete(request, signal, onStart) {
+        const response = await settings.provider.complete(request, signal, onStart);
         if (response.usage) {
           usage = {
             inputTokens: (usage?.inputTokens ?? 0) + response.usage.inputTokens,

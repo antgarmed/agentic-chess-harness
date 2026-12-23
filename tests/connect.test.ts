@@ -32,7 +32,7 @@ describe("configured provider", () => {
     ['type = "openai-compatible"\nbase_url = "HOST/api/v1"', "/api/v1/chat/completions"],
     [
       'type = "google"\napi_key_env = "KEY"\nbase_url = "HOST/v1beta"',
-      "/v1beta/models/m:generateContent",
+      "/v1beta/models/m:streamGenerateContent",
     ],
   ])("matches its type: %s", async (provider, path) => {
     expect(await requested(provider)).toBe(path);

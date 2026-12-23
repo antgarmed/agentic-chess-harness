@@ -1,6 +1,6 @@
 import { createGoogle } from "@ai-sdk/google";
-import type { ModelProvider } from "./provider.ts";
-import { asRecord, createSdkProvider, type ConnectionOptions } from "./sdk.ts";
+import { ProviderError, type ModelProvider } from "./provider.ts";
+import { asRecord, createSdkProvider, type ConnectionOptions, type Inspector } from "./sdk.ts";
 
 /** How to reach the Gemini API of Google AI Studio, which also serves Gemma. */
 export interface GoogleOptions extends ConnectionOptions {
@@ -11,7 +11,10 @@ export interface GoogleOptions extends ConnectionOptions {
 }
 
 /**
- * A provider for the native Gemini API. No streaming, no retries.
+ * A provider for the native Gemini API. No retries.
+ *
+ * Models that think are asked for summaries of their thoughts, which is how a long thought shows
+ * that the model is answering.
  *
  * For Gemma models the SDK sends the system prompt at the start of the first user message.
  */
@@ -24,11 +27,17 @@ export function createGoogleProvider(options: GoogleOptions): ModelProvider {
         ...(options.baseUrl !== undefined && { baseURL: options.baseUrl }),
         fetch: fetch as typeof globalThis.fetch,
       })(id),
-    inspect,
+    inspector,
+    // Other models refuse the whole request over this option.
+    providerOptions: (id) =>
+      THINKS.test(id) ? { google: { thinkingConfig: { includeThoughts: true } } } : undefined,
     // An answer without parts is refused when it is sent back.
     skipEmptyAnswers: true,
   });
 }
+
+/** Model ids that accept a thinking configuration. */
+const THINKS = /^(models\/)?(gemini-(2\.5|[3-9])|gemma-[4-9])/;
 
 /** Reasons to stop that put the answer down to the model, even an empty one. */
 const FROM_MODEL = new Set([
@@ -40,24 +49,43 @@ const FROM_MODEL = new Set([
 ]);
 
 // The API can answer 200 with no answer at all, which must not count against the model.
-function inspect(data: Record<string, unknown>): string | undefined {
-  if (data["error"]) {
-    const detail = asRecord(data["error"])?.["message"];
-    return `The server failed: ${typeof detail === "string" ? detail : "no details"}`;
-  }
-  const candidates = data["candidates"];
-  const candidate = asRecord(Array.isArray(candidates) ? candidates[0] : undefined);
-  if (!candidate) {
-    const reason = asRecord(data["promptFeedback"])?.["blockReason"];
-    return typeof reason === "string"
-      ? `The request was blocked: ${reason}`
-      : "The answer has no candidates";
-  }
-  const reason = candidate["finishReason"];
-  const parts = asRecord(candidate["content"])?.["parts"];
-  const empty = !Array.isArray(parts) || parts.length === 0;
-  if (empty && !(typeof reason === "string" && FROM_MODEL.has(reason))) {
-    return `No answer: ${typeof reason === "string" ? reason : "no reason given"}`;
-  }
-  return undefined;
+function inspector(): Inspector {
+  const failed = (why: string) => new ProviderError("bad_response", why);
+  let answered = false;
+  let empty = true;
+  let reason: string | undefined;
+  let blocked: string | undefined;
+  return {
+    event(data) {
+      if (data["error"]) {
+        const detail = asRecord(data["error"])?.["message"];
+        return failed(`The server failed: ${typeof detail === "string" ? detail : "no details"}`);
+      }
+      const block = asRecord(data["promptFeedback"])?.["blockReason"];
+      if (typeof block === "string") blocked = block;
+      const candidates = data["candidates"];
+      const candidate = asRecord(Array.isArray(candidates) ? candidates[0] : undefined);
+      if (!candidate) return undefined;
+      answered = true;
+      if (typeof candidate["finishReason"] === "string") reason = candidate["finishReason"];
+      const parts = asRecord(candidate["content"])?.["parts"];
+      if (Array.isArray(parts) && parts.length > 0) empty = false;
+      return undefined;
+    },
+    end() {
+      if (!answered) {
+        return failed(
+          blocked === undefined
+            ? "The answer has no candidates"
+            : `The request was blocked: ${blocked}`,
+        );
+      }
+      if (reason === undefined) {
+        return empty
+          ? failed("No answer: no reason given")
+          : new ProviderError("network", "The answer was cut off before it was complete");
+      }
+      return empty && !FROM_MODEL.has(reason) ? failed(`No answer: ${reason}`) : undefined;
+    },
+  };
 }

@@ -1,5 +1,5 @@
 import type { Game } from "./game.ts";
-import type { Player, Turn } from "./player.ts";
+import type { Activity, Player, Turn } from "./player.ts";
 import type { Color, GameSnapshot, MoveResult, PlayedMove, Rejected } from "./types.ts";
 
 /** The game plus what the match is doing. */
@@ -8,6 +8,8 @@ export interface MatchSnapshot {
   readonly game: GameSnapshot;
   /** The side whose player is still working. After a move it can differ from `game.turn`. */
   readonly thinking?: Color;
+  /** The last thing that player reported in this turn, if it did. */
+  readonly activity?: Activity;
   /** Technical error that paused the match. `retry` resumes it. */
   readonly error?: Error;
 }
@@ -20,6 +22,8 @@ export type MatchEvent =
   | { type: "move"; color: Color; move: PlayedMove }
   /** A side used up one of its attempts, or submitted while it has no limit. */
   | { type: "rejected"; color: Color; rejection: Rejected }
+  /** A player reported what it is doing, even if it is the same as before. */
+  | { type: "activity"; color: Color; activity: Activity }
   /** A player said something to the user. */
   | { type: "comment"; color: Color; text: string }
   /** A player failed after its move. The move stands and the match goes on. */
@@ -57,6 +61,7 @@ interface RunningTurn {
   readonly handle: Turn;
   readonly controller: AbortController;
   expired: boolean;
+  activity?: Activity;
 }
 
 /** Creates a match over `game`. Nothing happens until {@link Match.start}. */
@@ -126,6 +131,11 @@ export function createMatch(
         },
         play: (move) => attempt(() => game.submitMove(move)),
         miss: () => attempt(() => game.miss()),
+        report(activity) {
+          if (current.expired) return;
+          current.activity = activity;
+          emit({ type: "activity", color, activity });
+        },
         comment(text) {
           if (!current.expired) emit({ type: "comment", color, text });
         },
@@ -213,7 +223,11 @@ export function createMatch(
       const snapshot = game.snapshot();
       return {
         game: snapshot,
-        ...(running && snapshot.status !== "finished" && { thinking: running.color }),
+        ...(running &&
+          snapshot.status !== "finished" && {
+            thinking: running.color,
+            ...(running.activity && { activity: running.activity }),
+          }),
         ...(error && { error }),
       };
     },
