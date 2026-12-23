@@ -42,6 +42,7 @@ const complete = (made: ReturnType<typeof provider>["made"]) =>
 /** A request that only ends when it is aborted. */
 const hang = (init: RequestInit) =>
   new Promise<Response>((_, reject) => {
+    if (init.signal?.aborted) reject(new Error("aborted"));
     init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
   });
 
@@ -113,6 +114,52 @@ describe("request", () => {
   });
 });
 
+describe("reasoning", () => {
+  const thought = () =>
+    answer({
+      reasoning_content: "why",
+      tool_calls: [{ id: "a", function: { name: "play_move", arguments: '{"move":"e5"}' } }],
+    });
+
+  /** The assistant message that the second request sends back. */
+  async function replayed(preserveReasoning?: boolean) {
+    const bodies: string[] = [];
+    const made = createOpenAiCompatibleProvider({
+      baseUrl: "http://host/v1",
+      timeoutMs: 1000,
+      ...(preserveReasoning !== undefined && { preserveReasoning }),
+      fetch: (_, init) => {
+        bodies.push(init.body as string);
+        return Promise.resolve(thought());
+      },
+    });
+    const signal = new AbortController().signal;
+    const first = await made.complete(request, signal);
+    expect(first.text).toBeUndefined();
+    await made.complete(
+      {
+        ...request,
+        messages: [
+          { role: "assistant", toolCalls: first.toolCalls, providerData: first.providerData },
+          { role: "tool", toolCallId: "a", content: "r" },
+        ],
+      },
+      signal,
+    );
+    return (JSON.parse(bodies[1] ?? "") as { messages: Record<string, unknown>[] }).messages[0];
+  }
+
+  test("goes back with the tool calls", async () => {
+    expect(await replayed()).toMatchObject({ reasoning_content: "why" });
+  });
+
+  test("stays out when turned off", async () => {
+    const message = await replayed(false);
+    expect(message).toHaveProperty("tool_calls");
+    expect(message).not.toHaveProperty("reasoning_content");
+  });
+});
+
 describe("response", () => {
   test("reads text, tool calls and usage", async () => {
     const { made } = provider(() =>
@@ -134,6 +181,18 @@ describe("response", () => {
     });
     expect(response.toolCalls[1]?.id).not.toBe("");
     expect(response.toolCalls[1]?.arguments).toBe('{"move":"e5"}');
+  });
+
+  test("ignores extra fields filled in an unusual way", async () => {
+    const { made, urls } = provider(() =>
+      Response.json({
+        choices: [{ message: { role: "model", reasoning: { effort: "x" }, content: "hi" } }],
+        usage: { total_tokens: 3 },
+      }),
+    );
+    expect(await complete(made)).toMatchObject({ text: "hi", toolCalls: [] });
+    expect(await complete(made)).not.toHaveProperty("usage");
+    expect(urls[0]).toBe("http://host/v1/chat/completions");
   });
 
   test.each([

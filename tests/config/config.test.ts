@@ -22,7 +22,13 @@ base_url = "http://localhost/v1"
 describe("parse", () => {
   test("reads the example", () => {
     expect(parseConfig(EXAMPLE_CONFIG)).toEqual({
-      provider: { name: "local", baseUrl: "http://localhost:11434/v1", timeoutMs: 120_000 },
+      provider: {
+        name: "local",
+        type: "openai-compatible",
+        baseUrl: "http://localhost:11434/v1",
+        timeoutMs: 120_000,
+        preserveReasoning: true,
+      },
       model: "qwen3:8b",
       maxIllegalAttempts: 3,
     });
@@ -34,6 +40,18 @@ describe("parse", () => {
     );
     expect(config.provider).toMatchObject({ apiKeyEnv: "KEY", timeoutMs: 5000 });
     expect(config.maxIllegalAttempts).toBe(1);
+  });
+
+  test("reads a Google provider, which needs no URL", () => {
+    const google = base.replace(/type = .*\nbase_url = .*/, 'type = "google"\napi_key_env = "KEY"');
+    expect(parseConfig(`${google}preserve_reasoning = false`).provider).toEqual({
+      name: "p",
+      type: "google",
+      apiKeyEnv: "KEY",
+      timeoutMs: 120_000,
+      preserveReasoning: false,
+    });
+    expect(() => parseConfig(google.replace('api_key_env = "KEY"', ""))).toThrow(/api_key_env/);
   });
 
   test.each([
@@ -50,6 +68,7 @@ describe("parse", () => {
     ["a key as the variable name", `${base}api_key_env = "sk-proj-1"`, /name of an environment/],
     ["a query in the URL", base.replace("/v1", "/v1?key=1"), /query/],
     ["a fragment in the URL", base.replace("/v1", "/v1#x"), /fragment/],
+    ["a non-boolean switch", `${base}preserve_reasoning = "no"`, /true or false/],
     ["a typo", `${base}[game.rule]`, /Unknown key "rule"/],
   ])("rejects %s", (_, text, message) => {
     expect(() => parseConfig(text)).toThrow(ConfigError);

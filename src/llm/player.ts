@@ -41,6 +41,7 @@ export function createLlmPlayer({ provider, model }: LlmPlayerOptions): Player {
             role: "assistant",
             ...(reply.text !== undefined && { content: reply.text }),
             toolCalls: reply.toolCalls,
+            ...(reply.providerData !== undefined && { providerData: reply.providerData }),
           },
           ...reply.toolCalls.map((call) => run(call, turn)),
         );
