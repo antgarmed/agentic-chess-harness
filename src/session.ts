@@ -1,5 +1,11 @@
 import { createGame, createHumanPlayer, createMatch } from "./core/index.ts";
-import { createLlmPlayer, type ModelProvider } from "./llm/index.ts";
+import {
+  createLlmPlayer,
+  type ModelProvider,
+  type PendingRetry,
+  type RetryOptions,
+  withRetries,
+} from "./llm/index.ts";
 import { createGameRecorder } from "./record/index.ts";
 import type { Session, TokenUsage } from "./tui/session.ts";
 
@@ -24,6 +30,8 @@ export interface SessionSettings {
   };
   /** Whether a rejection repeats the refused move to the model and draws the board. */
   detailedRejections?: boolean;
+  /** Replaces the clock that waits between retries of a failed request. */
+  retryClock?: Pick<RetryOptions, "now" | "sleep">;
 }
 
 /** Wires a new game for each call: the user as white against the model as black. */
@@ -34,6 +42,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
     reasoningEffort,
     maxIllegalAttempts,
     detailedRejections = true,
+    retryClock,
   } = settings;
   const effort = reasoningEffort === undefined ? {} : { reasoningEffort };
   return () => {
@@ -57,7 +66,12 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
           },
         },
       });
-    const connection = recorder ? recorder.provider(settings.provider) : settings.provider;
+    // Outside the recorder, so that the file has every attempt.
+    let onRetry: ((pending: PendingRetry | undefined) => void) | undefined;
+    const connection = withRetries(
+      recorder ? recorder.provider(settings.provider) : settings.provider,
+      { ...retryClock, onRetry: (pending) => onRetry?.(pending) },
+    );
     let usage: TokenUsage | undefined;
     const provider: ModelProvider = {
       async complete(request, signal, onProgress) {
@@ -84,6 +98,9 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
       match,
       human,
       usage: () => usage,
+      watchRetries: (listener) => {
+        onRetry = listener;
+      },
       recordingError: () => recorder?.failure(),
     };
   };

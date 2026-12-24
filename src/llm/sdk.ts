@@ -443,7 +443,8 @@ function httpError(status: number, body: string): ProviderError {
   if (status === 429) return new ProviderError("rate_limit", message);
   if (status === 408 || status === 504) return new ProviderError("timeout", message);
   if (status >= 500) return new ProviderError("network", message);
-  return new ProviderError("bad_response", message);
+  // Any other 4xx refuses the request itself, such as an unknown model.
+  return new ProviderError("bad_response", message, { permanent: status >= 400 });
 }
 
 /** Narrows parsed JSON to an object. */
