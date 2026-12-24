@@ -176,3 +176,23 @@ model = "big"
     expect(() => parseConfig(text, { white: "a", black: "c" })).toThrow("[players.c]");
   });
 });
+
+describe("openai with a ChatGPT sign-in", () => {
+  const toml = (extra: string) =>
+    `[defaults]\nprovider = "openai"\nmodel = "gpt-6-luna"\n[providers.openai]\ntype = "openai"\n${extra}`;
+
+  test("reads it", () => {
+    expect(parseConfig(toml('auth = "chatgpt"')).provider).toMatchObject({
+      type: "openai",
+      auth: "chatgpt",
+    });
+  });
+
+  test.each([
+    ["", "needs auth"],
+    ['auth = "chatgpt"\nbase_url = "http://elsewhere/v1"', "takes no"],
+    ['auth = "chatgpt"\napi_key_env = "KEY"', "takes no"],
+  ])("refuses %j", (extra, message) => {
+    expect(() => parseConfig(toml(extra))).toThrow(message);
+  });
+});

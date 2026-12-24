@@ -57,13 +57,24 @@ function mockOptions({ save }: { save: boolean }): AppOptions {
   };
 }
 
-function modelSettings(player: Omit<PlayerConfig, "name"> & { name?: string }): ModelSettings {
+const chatGpt = () => createChatGpt({ store: new CredentialStore(CREDENTIALS) });
+
+async function modelSettings(
+  player: Omit<PlayerConfig, "name"> & { name?: string },
+): Promise<ModelSettings> {
   const { name, provider, model, reasoningEffort } = player;
   // The name of the key's variable is left out: it says nothing about the game.
   const { apiKeyEnv: _, ...connection } = provider;
+  let accessToken: (() => Promise<string>) | undefined;
+  if (provider.type === "openai") {
+    const account = chatGpt();
+    accessToken = () => account.accessToken();
+    // Said now, not on the first move.
+    await accessToken();
+  }
   return {
     ...(name !== undefined && { name }),
-    provider: createConfiguredProvider(provider, readApiKey(player)),
+    provider: createConfiguredProvider(provider, readApiKey(player), accessToken),
     model,
     ...(reasoningEffort !== undefined && { reasoningEffort }),
     connection,
@@ -82,8 +93,11 @@ async function configuredOptions(
     title: `Agentic Chess Harness · ${title}`,
     newSession: createSessionFactory({
       models: config.match
-        ? { white: modelSettings(config.match.white), black: modelSettings(config.match.black) }
-        : { black: modelSettings(config) },
+        ? {
+            white: await modelSettings(config.match.white),
+            black: await modelSettings(config.match.black),
+          }
+        : { black: await modelSettings(config) },
       maxIllegalAttempts: config.maxIllegalAttempts,
       maxMoves: config.maxMoves,
       detailedRejections: config.detailedRejections,
@@ -137,7 +151,7 @@ async function main(args: string[]): Promise<number> {
   const { flags, players } = read;
   const command: AccountCommand | undefined = "command" in read ? read.command : undefined;
   if (command) {
-    const account = createChatGpt({ store: new CredentialStore(CREDENTIALS) });
+    const account = chatGpt();
     return runAccountCommand(command, account, { print: console.log, open: openBrowser });
   }
   if (flags.has("--help")) console.log(USAGE);
