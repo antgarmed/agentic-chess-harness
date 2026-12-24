@@ -48,7 +48,7 @@ export interface SdkAdapter extends ConnectionOptions {
   /** Creates the inspector of one answer. */
   inspector(): Inspector;
   /** Options of the SDK package for requests to a model. */
-  providerOptions?(model: string): SharedV4ProviderOptions | undefined;
+  providerOptions?(request: ModelRequest): SharedV4ProviderOptions | undefined;
   /** Leaves out earlier answers with nothing in them, for servers that refuse them. */
   skipEmptyAnswers?: boolean;
 }
@@ -157,7 +157,7 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
       };
       try {
         restartTimer();
-        const providerOptions = adapter.providerOptions?.(request.model);
+        const providerOptions = adapter.providerOptions?.(request);
         const { stream } = await adapter.model(request.model, transport).doStream({
           prompt: toPrompt(request, adapter),
           ...(request.tools.length > 0 && {

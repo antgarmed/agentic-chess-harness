@@ -24,6 +24,8 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
         includeUsage: true,
       })(id),
     inspector,
+    providerOptions: ({ reasoningEffort }) =>
+      reasoningEffort === undefined ? undefined : { openaiCompatible: { reasoningEffort } },
   });
 }
 

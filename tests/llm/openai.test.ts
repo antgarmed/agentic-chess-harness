@@ -119,6 +119,26 @@ describe("request", () => {
     ]);
   });
 
+  test.each([
+    ["low", "low"],
+    [undefined, undefined],
+  ])("asks for the reasoning effort %s", async (reasoningEffort, sentEffort) => {
+    let body = "";
+    const made = createOpenAiCompatibleProvider({
+      baseUrl: "http://host/v1",
+      timeoutMs: 1000,
+      fetch: (_, init) => {
+        body = init.body as string;
+        return Promise.resolve(answer({ content: "" }));
+      },
+    });
+    await made.complete(
+      { ...request, ...(reasoningEffort !== undefined && { reasoningEffort }) },
+      new AbortController().signal,
+    );
+    expect((JSON.parse(body) as Record<string, unknown>)["reasoning_effort"]).toBe(sentEffort);
+  });
+
   test("sends no authorization without a key", async () => {
     let headers: unknown;
     const { made } = provider((init) => {

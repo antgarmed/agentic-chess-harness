@@ -22,3 +22,20 @@ test.each([true, false])(
     session.match.dispose();
   },
 );
+
+test("asks the model for the configured reasoning effort", async () => {
+  const call = { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e5"}' }] };
+  const provider = createMockProvider([call]);
+  const session = createSessionFactory({
+    provider,
+    model: "m",
+    reasoningEffort: "high",
+    maxIllegalAttempts: 3,
+  })();
+  session.match.start();
+  session.human.submit("e4");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(provider.requests[0]?.reasoningEffort).toBe("high");
+  session.match.dispose();
+});

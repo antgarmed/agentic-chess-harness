@@ -28,9 +28,14 @@ export function createGoogleProvider(options: GoogleOptions): ModelProvider {
         fetch: fetch as typeof globalThis.fetch,
       })(id),
     inspector,
-    // Other models refuse the whole request over this option.
-    providerOptions: (id) =>
-      THINKS.test(id) ? { google: { thinkingConfig: { includeThoughts: true } } } : undefined,
+    providerOptions: ({ model, reasoningEffort }) => {
+      const thinkingConfig = {
+        // Other models refuse the whole request over this option.
+        ...(THINKS.test(model) && { includeThoughts: true }),
+        ...(reasoningEffort !== undefined && { thinkingLevel: reasoningEffort }),
+      };
+      return Object.keys(thinkingConfig).length > 0 ? { google: { thinkingConfig } } : undefined;
+    },
     // An answer without parts is refused when it is sent back.
     skipEmptyAnswers: true,
   });

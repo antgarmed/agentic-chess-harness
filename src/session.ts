@@ -9,6 +9,8 @@ export interface SessionSettings {
   provider: ModelProvider;
   /** Model identifier. */
   model: string;
+  /** How much the model is asked to reason. The server decides when absent. */
+  reasoningEffort?: string;
   /** Rejected attempts in one turn that make the model forfeit. The user has no limit. */
   maxIllegalAttempts: number;
   /** Saves each game. Without it, games live in memory only. */
@@ -26,7 +28,14 @@ export interface SessionSettings {
 
 /** Wires a new game for each call: the user as white against the model as black. */
 export function createSessionFactory(settings: SessionSettings): () => Session {
-  const { record, model, maxIllegalAttempts, detailedRejections = true } = settings;
+  const {
+    record,
+    model,
+    reasoningEffort,
+    maxIllegalAttempts,
+    detailedRejections = true,
+  } = settings;
+  const effort = reasoningEffort === undefined ? {} : { reasoningEffort };
   return () => {
     const human = createHumanPlayer();
     const game = createGame({ maxIllegalAttempts: { black: maxIllegalAttempts } });
@@ -41,6 +50,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
           black: {
             type: "llm",
             model,
+            ...effort,
             provider: record.connection,
             maxIllegalAttempts,
             detailedRejections,
@@ -64,6 +74,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
     const black = createLlmPlayer({
       provider,
       model,
+      ...effort,
       detailedRejections,
     });
     const match = createMatch(game, { white: human, black });

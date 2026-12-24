@@ -33,11 +33,16 @@ export interface Config {
   provider: ProviderConfig;
   /** Model that plays. */
   model: string;
+  /** How much that model is asked to reason. The server decides when absent. */
+  reasoningEffort?: string;
   /** Rejected attempts in one turn that make the model forfeit. */
   maxIllegalAttempts: number;
   /** Whether a rejection tells the model its move again and draws the board. */
   detailedRejections: boolean;
 }
+
+/** The levels Gemini knows. Each model takes only some of them. */
+const GOOGLE_EFFORTS: readonly string[] = ["minimal", "low", "medium", "high", "xhigh"];
 
 const RETENTIONS: readonly ReasoningRetention[] = ["turn", "game", "off"];
 
@@ -50,6 +55,9 @@ export class ConfigError extends Error {
 export const EXAMPLE_CONFIG = `[defaults]
 provider = "local"
 model = "qwen3:8b"
+# How much the model reasons, such as "low" or "high". Each model takes its own levels; without it,
+# the server decides.
+# reasoning_effort = "high"
 
 [providers.local]
 type = "openai-compatible"
@@ -119,7 +127,7 @@ export function parseConfig(text: string): Config {
     throw new ConfigError("Invalid TOML. Check quotes, brackets and repeated keys", { cause });
   }
   const root = table(parsed, "the file", ["defaults", "providers", "game"]);
-  const defaults = table(root["defaults"], "[defaults]", ["provider", "model"]);
+  const defaults = table(root["defaults"], "[defaults]", ["provider", "model", "reasoning_effort"]);
   const name = requiredString(defaults, "provider", "[defaults]");
 
   const providers = table(root["providers"], "[providers]");
@@ -165,6 +173,18 @@ export function parseConfig(text: string): Config {
     preserveReasoning,
   };
 
+  const reasoningEffort =
+    defaults["reasoning_effort"] === undefined
+      ? undefined
+      : requiredString(defaults, "reasoning_effort", "[defaults]");
+  // Other servers have their own levels, so only Google's are checked here.
+  if (type === "google" && reasoningEffort !== undefined) {
+    if (!GOOGLE_EFFORTS.includes(reasoningEffort)) {
+      const known = GOOGLE_EFFORTS.map((level) => `"${level}"`).join(", ");
+      throw new ConfigError(`[defaults] "reasoning_effort" must be one of ${known} for Google`);
+    }
+  }
+
   const game =
     root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules", "feedback"]);
   const rules =
@@ -194,6 +214,7 @@ export function parseConfig(text: string): Config {
       3,
     ),
     detailedRejections,
+    ...(reasoningEffort !== undefined && { reasoningEffort }),
   };
 }
 
