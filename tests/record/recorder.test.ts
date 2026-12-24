@@ -259,6 +259,11 @@ describe("streamed answers", () => {
 
   const logged = (type: string) => lines().find((line) => line["type"] === type);
 
+  /** Waits for the line instead of a fixed time, which a slow machine can overrun. */
+  async function untilLogged(type: string): Promise<void> {
+    while (!logged(type)) await Bun.sleep(5);
+  }
+
   test("are saved whole, with their reasoning, and still report progress", async () => {
     const pieces = [
       event({ reasoning: "Sici" }),
@@ -267,7 +272,7 @@ describe("streamed answers", () => {
       "data: [DONE]\n\n",
     ];
     const { activity } = play(() => trickle(pieces, 1));
-    await Bun.sleep(100);
+    await untilLogged("model_response");
 
     expect(activity.slice(0, 3)).toEqual(["waiting", "thinking", "thinking"]);
     expect(logged("model_response")).toMatchObject({
@@ -291,7 +296,7 @@ describe("streamed answers", () => {
 
   test("that are cut off are saved as such, without the move", async () => {
     play(() => trickle([event({ tool_calls: [call] })], 1, true));
-    await Bun.sleep(100);
+    await untilLogged("model_error");
     expect(logged("model_error")).toMatchObject({ code: "network" });
     expect(types()).not.toContain("model_response");
     expect(types().filter((type) => type === "move_played")).toHaveLength(1);
