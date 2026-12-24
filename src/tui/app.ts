@@ -7,6 +7,7 @@ import {
   TextRenderable,
 } from "@opentui/core";
 import type { MatchEvent } from "../core/index.ts";
+import type { PendingRetry } from "../llm/index.ts";
 import { boardText, moveLine, refusal, rejectionLine, resultText } from "./format.ts";
 import type { Session } from "./session.ts";
 
@@ -67,6 +68,8 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   /** Attempts the model had left after its last rejection. */
   let attemptsLeft: number | undefined;
   let warned: boolean;
+  /** The failed request that is waiting to be sent again. */
+  let retry: PendingRetry | undefined;
 
   function statusText(): string {
     const { game, thinking, activity, error } = session.match.snapshot();
@@ -78,6 +81,10 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     // One line: a server can answer with a whole HTML page.
     if (error) return `Type /retry to ask again, or /new.\n${error.message.replace(/\s+/g, " ")}`;
     if (notice) return notice;
+    if (thinking === "black" && retry) {
+      const left = Math.max(0, Math.ceil((retry.at - Date.now()) / 1000));
+      return `Retrying in ${left} s…\n${retry.error.message.replace(/\s+/g, " ")}`;
+    }
     if (thinking === "black") {
       if (game.turn !== "black") return "Black is finishing its turn, wait to move…";
       // Attempts are counted per turn, so both figures belong to this one.
@@ -145,6 +152,16 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     notice = undefined;
     modelRejections = 0;
     warned = false;
+    retry = undefined;
+    const watched = session;
+    watched.watchRetries((pending) => {
+      // A game that was left can still end its wait.
+      if (watched !== session) return;
+      // The seconds of the next request count from when it goes out.
+      if (!pending) askedAt = Date.now();
+      retry = pending;
+      draw();
+    });
     session.match.subscribe(onEvent);
     session.match.start();
     draw();

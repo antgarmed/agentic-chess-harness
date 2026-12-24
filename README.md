@@ -107,6 +107,11 @@ both with the seconds since the request. While an answer arrives, a `/` next to 
 saying it is waiting while the model thinks. `timeout_seconds` limits silence, not the whole answer,
 so a slow model that keeps sending is not cut off.
 
+A request that fails for a passing reason is sent again by itself, waiting 2, 4, 8 and up to 60
+seconds. Rate limits, timeouts, network and server errors are retried for ten minutes, and unusable
+answers three times. Wrong credentials and refused requests are not retried. When the retries run
+out the game pauses, and `/retry` asks again.
+
 The model loses the game after `max_illegal_move_attempts_per_turn` rejected attempts in one turn.
 You have no limit. Technical errors (network, rate limits, credentials) never count: they pause
 the game.

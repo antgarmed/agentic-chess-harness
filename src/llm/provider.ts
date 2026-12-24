@@ -98,9 +98,17 @@ export class ProviderError extends Error {
   /** What kind of failure it was. */
   readonly code: ProviderErrorCode;
 
+  /** Sending the same request again cannot work, so it is not retried. */
+  readonly permanent: boolean;
+
   /** Creates the error. `message` must never contain credentials. */
-  constructor(code: ProviderErrorCode, message: string, options?: ErrorOptions) {
+  constructor(
+    code: ProviderErrorCode,
+    message: string,
+    options?: ErrorOptions & { permanent?: boolean },
+  ) {
     super(message, options);
     this.code = code;
+    this.permanent = options?.permanent ?? false;
   }
 }

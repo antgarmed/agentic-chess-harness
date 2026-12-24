@@ -176,7 +176,8 @@ describe("game file", () => {
   test("records provider errors and the retry", async () => {
     const session = open(
       createMockProvider([
-        new ProviderError("rate_limit", "HTTP 429: slow down"),
+        // Permanent, so that it pauses instead of being retried.
+        new ProviderError("rate_limit", "HTTP 429: slow down", { permanent: true }),
         move("1", "e5"),
         { toolCalls: [] },
       ]),

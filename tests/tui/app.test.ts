@@ -14,11 +14,21 @@ import { mountApp } from "../../src/tui/app.ts";
 let setup: TestRendererSetup;
 afterEach(() => setup.dispose());
 
-async function open(provider: ModelProvider, width = 90, height = 24) {
+async function open(
+  provider: ModelProvider,
+  width = 90,
+  height = 24,
+  retryClock?: Parameters<typeof createSessionFactory>[0]["retryClock"],
+) {
   setup = await createTestRenderer({ width, height });
   mountApp(setup.renderer, {
     title: "test",
-    newSession: createSessionFactory({ provider, model: "m", maxIllegalAttempts: 3 }),
+    newSession: createSessionFactory({
+      provider,
+      model: "m",
+      maxIllegalAttempts: 3,
+      ...(retryClock && { retryClock }),
+    }),
   });
 }
 
@@ -114,17 +124,37 @@ describe("app", () => {
   test("retries after a long error without losing the input line", async () => {
     await open(
       createMockProvider([
-        new ProviderError("network", `HTTP 500: <html>\n${"<p>\n".repeat(40)}`),
+        new ProviderError("bad_response", `HTTP 400: <html>\n${"<p>\n".repeat(40)}`, {
+          permanent: true,
+        }),
         { text: "back", toolCalls: [] },
         { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e5"}' }] },
         { toolCalls: [] },
       ]),
     );
     await send("e4");
-    const frame = await shows("HTTP 500");
+    const frame = await shows("HTTP 400");
     expect(frame).toContain("8  r  n  b");
     expect(frame).toContain("Commands:");
     await send("/retry");
+    await shows("Black plays e5");
+  });
+
+  test("says that it is retrying and then plays", async () => {
+    const wait = Promise.withResolvers<void>();
+    await open(
+      createMockProvider([
+        new ProviderError("network", "HTTP 503: high demand"),
+        { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e5"}' }] },
+        { toolCalls: [] },
+      ]),
+      90,
+      24,
+      { sleep: () => wait.promise },
+    );
+    await send("e4");
+    expect(await shows("Retrying in")).toContain("HTTP 503: high demand");
+    wait.resolve();
     await shows("Black plays e5");
   });
 
@@ -170,7 +200,7 @@ describe("app", () => {
   });
 
   test("shows a technical error and resigns", async () => {
-    await open(createMockProvider([new ProviderError("network", "Cannot reach the server")]));
+    await open(createMockProvider([new ProviderError("auth", "Cannot reach the server")]));
     await send("e4");
     await shows("Cannot reach the server");
     await send("/resign");
