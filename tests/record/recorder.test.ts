@@ -20,10 +20,9 @@ afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
 function open(provider: ModelProvider, folder = join(directory, "games")): Session {
   const session = createSessionFactory({
-    provider,
-    model: "m",
+    models: { black: { provider, model: "m", connection: { name: "test" } } },
     maxIllegalAttempts: 3,
-    record: { directory: folder, version: "1.2.3", connection: { name: "test" } },
+    record: { directory: folder, version: "1.2.3" },
   })();
   session.match.start();
   return session;
@@ -67,7 +66,7 @@ const waiting: ModelProvider = {
 describe("game file", () => {
   test("is not created for an untouched game, a refused move or a resignation", async () => {
     const session = open(createMockProvider([]));
-    session.human.submit("e5");
+    session.human?.submit("e5");
     session.match.resign("white");
     await settle();
     expect(files()).toEqual([]);
@@ -83,9 +82,9 @@ describe("game file", () => {
         { toolCalls: [] },
       ]),
     );
-    session.human.submit("e4");
+    session.human?.submit("e4");
     await settle();
-    session.human.submit("Nf3");
+    session.human?.submit("Nf3");
     await settle();
 
     expect(files()[0]).toMatch(/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ-[0-9a-f]{4}\.jsonl$/);
@@ -164,7 +163,7 @@ describe("game file", () => {
 
   test("records the result", async () => {
     const session = open(createMockProvider([{ toolCalls: [] }, move("1", "x"), move("2", "y")]));
-    session.human.submit("e4");
+    session.human?.submit("e4");
     await settle();
     expect(lines().at(-1)).toMatchObject({
       type: "game_finished",
@@ -182,7 +181,7 @@ describe("game file", () => {
         { toolCalls: [] },
       ]),
     );
-    session.human.submit("e4");
+    session.human?.submit("e4");
     await settle();
     expect(lines().at(-1)).toMatchObject({
       type: "model_error",
@@ -197,7 +196,7 @@ describe("game file", () => {
 
   test("records a cancelled request at once, and only once", async () => {
     const session = open(waiting);
-    session.human.submit("e4");
+    session.human?.submit("e4");
     await settle();
     session.match.dispose();
     expect(lines().at(-1)).toMatchObject({ type: "model_error", code: "cancelled" });
@@ -215,7 +214,7 @@ describe("game file", () => {
         fetch: () => Promise.resolve(new Response(`bad key ${apiKey}`, { status: 401 })),
       }),
     );
-    session.human.submit("e4");
+    session.human?.submit("e4");
     await settle();
     expect(types()).toContain("model_error");
     expect(JSON.stringify(lines())).not.toContain(apiKey);
@@ -225,7 +224,7 @@ describe("game file", () => {
     const folder = join(directory, "not-a-folder");
     writeFileSync(folder, "");
     const session = open(createMockProvider([move("1", "e5"), { toolCalls: [] }]), folder);
-    session.human.submit("e4");
+    session.human?.submit("e4");
     await settle();
     expect(session.recordingError()).toBeInstanceOf(Error);
     expect(session.match.snapshot().game.history.map((played) => played.san)).toEqual(["e4", "e5"]);
@@ -254,7 +253,7 @@ describe("streamed answers", () => {
     session.match.subscribe((happened) => {
       if (happened.type === "activity") activity.push(happened.activity);
     });
-    session.human.submit("e4");
+    session.human?.submit("e4");
     return { session, activity };
   }
 

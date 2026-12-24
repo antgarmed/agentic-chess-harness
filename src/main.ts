@@ -7,18 +7,22 @@ import {
   defaultConfigPath,
   EXAMPLE_CONFIG,
   loadConfig,
+  type PlayerConfig,
   readApiKey,
 } from "./config/index.ts";
+import type { Color } from "./core/index.ts";
 import { createConfiguredProvider } from "./connect.ts";
 import { createDemoProvider } from "./llm/index.ts";
-import { createSessionFactory } from "./session.ts";
+import { createSessionFactory, type ModelSettings } from "./session.ts";
 import { mountApp, type AppOptions } from "./tui/app.ts";
 
 /** Next to the configuration file. */
 const GAMES = join(dirname(defaultConfigPath()), "games");
 
-const USAGE = `Usage: ach [--mock]
+const USAGE = `Usage: ach [--mock | --white <player> --black <player>]
 
+  --white    a player of the configuration; with --black, watch two models play
+  --black    the other one
   --mock     play against an offline stand-in, with no configuration
   --check    run a headless self-test and exit
   --version  print the version
@@ -32,29 +36,47 @@ function mockOptions({ save }: { save: boolean }): AppOptions {
   return {
     title: "Agentic Chess Harness · offline mock",
     newSession: createSessionFactory({
-      provider: createDemoProvider(),
-      model: "mock",
+      models: {
+        black: { provider: createDemoProvider(), model: "mock", connection: { name: "mock" } },
+      },
       maxIllegalAttempts: 3,
-      ...(save && { record: { directory: GAMES, version, connection: { name: "mock" } } }),
+      ...(save && { record: { directory: GAMES, version } }),
     }),
   };
 }
 
-async function configuredOptions(): Promise<AppOptions | undefined> {
-  const config = await loadConfig();
-  if (!config) return undefined;
-  const provider = createConfiguredProvider(config.provider, readApiKey(config));
+function modelSettings(player: Omit<PlayerConfig, "name"> & { name?: string }): ModelSettings {
+  const { name, provider, model, reasoningEffort } = player;
   // The name of the key's variable is left out: it says nothing about the game.
-  const { apiKeyEnv: _, ...connection } = config.provider;
+  const { apiKeyEnv: _, ...connection } = provider;
   return {
-    title: `Agentic Chess Harness · ${config.model} (${config.provider.name}) · ${config.reasoningEffort ?? "default"} effort`,
+    ...(name !== undefined && { name }),
+    provider: createConfiguredProvider(provider, readApiKey(player)),
+    model,
+    ...(reasoningEffort !== undefined && { reasoningEffort }),
+    connection,
+  };
+}
+
+async function configuredOptions(
+  players: Record<Color, string> | undefined,
+): Promise<AppOptions | undefined> {
+  const config = await loadConfig(defaultConfigPath(), players);
+  if (!config) return undefined;
+  const { match } = config;
+  const title = match
+    ? `${match.white.name} (white) vs ${match.black.name} (black)`
+    : `${config.model} (${config.provider.name}) · ${config.reasoningEffort ?? "default"} effort`;
+  return {
+    title: `Agentic Chess Harness · ${title}`,
     newSession: createSessionFactory({
-      provider,
-      model: config.model,
-      ...(config.reasoningEffort !== undefined && { reasoningEffort: config.reasoningEffort }),
+      models: match
+        ? { white: modelSettings(match.white), black: modelSettings(match.black) }
+        : { black: modelSettings(config) },
       maxIllegalAttempts: config.maxIllegalAttempts,
+      maxMoves: config.maxMoves,
       detailedRejections: config.detailedRejections,
-      record: { directory: GAMES, version, connection },
+      record: { directory: GAMES, version },
     }),
   };
 }
@@ -70,19 +92,40 @@ async function check(): Promise<void> {
   console.log("ok");
 }
 
+/** The command line. Returns what is wrong with it as a string. */
+function readArguments(args: string[]) {
+  const flags = new Set<string>();
+  const players: Partial<Record<Color, string>> = {};
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index] ?? "";
+    if (arg === "--white" || arg === "--black") {
+      const name = args[++index];
+      if (name === undefined || name.startsWith("--")) return `${arg} needs the name of a player`;
+      players[arg === "--white" ? "white" : "black"] = name;
+    } else if (["--mock", "--check", "--version", "--help"].includes(arg)) flags.add(arg);
+    else return `Unknown option: ${arg}`;
+  }
+  const { white, black } = players;
+  if ((white === undefined) !== (black === undefined)) return "--white and --black go together";
+  if (white === undefined || black === undefined) return { flags };
+  if (flags.has("--mock")) return "--mock does not take players";
+  return { flags, players: { white, black } };
+}
+
 async function main(args: string[]): Promise<number> {
-  const unknown = args.find((arg) => !["--mock", "--check", "--version", "--help"].includes(arg));
-  if (unknown !== undefined) {
-    console.error(`Unknown option: ${unknown}\n\n${USAGE}`);
+  const read = readArguments(args);
+  if (typeof read === "string") {
+    console.error(`${read}\n\n${USAGE}`);
     return 2;
   }
-  if (args.includes("--help")) console.log(USAGE);
-  else if (args.includes("--version")) console.log(`agentic-chess-harness ${version}`);
-  else if (args.includes("--check")) await check();
+  const { flags, players } = read;
+  if (flags.has("--help")) console.log(USAGE);
+  else if (flags.has("--version")) console.log(`agentic-chess-harness ${version}`);
+  else if (flags.has("--check")) await check();
   else {
-    const options = args.includes("--mock")
+    const options = flags.has("--mock")
       ? mockOptions({ save: true })
-      : await configuredOptions();
+      : await configuredOptions(players);
     if (!options) {
       console.error(
         `No configuration found. Create ${defaultConfigPath()}, for example:\n\n${EXAMPLE_CONFIG}\nOr try the game with: ach --mock`,

@@ -6,9 +6,9 @@ import {
   ScrollBoxRenderable,
   TextRenderable,
 } from "@opentui/core";
-import type { MatchEvent } from "../core/index.ts";
+import type { Color, MatchEvent } from "../core/index.ts";
 import type { PendingRetry } from "../llm/index.ts";
-import { boardText, moveLine, refusal, rejectionLine, resultText } from "./format.ts";
+import { boardText, moveLine, refusal, rejectionLine, resultText, SIDE } from "./format.ts";
 import type { Session } from "./session.ts";
 
 /** What the interface needs from the program. */
@@ -20,6 +20,8 @@ export interface AppOptions {
 }
 
 const HELP = "Type a move (e4, Nf3, O-O). Commands: /new /resign /retry /quit";
+/** What can be typed while two models play. */
+const WATCH_HELP = "Commands: /pause /resume /new /retry /quit";
 
 /** Pieces can come faster than the screen is drawn, which would make the mark look still. */
 const BEAT_MS = 100;
@@ -59,7 +61,7 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   let session: Session;
   let lines: string[];
   let notice: string | undefined;
-  let modelRejections: number;
+  let rejections: Record<Color, number>;
   /** When the model was last asked. */
   let askedAt = 0;
   /** Turns over while the answer of the model arrives, and stands still when it stalls. */
@@ -71,35 +73,54 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   /** The failed request that is waiting to be sent again. */
   let retry: PendingRetry | undefined;
 
-  function statusText(): string {
-    const { game, thinking, activity, error } = session.match.snapshot();
-    if (game.outcome) {
-      const usage = session.usage();
+  /** The result and, for each model, what it cost. */
+  function summary(): string {
+    const { outcome } = session.match.snapshot().game;
+    if (!outcome) return "";
+    const watching = !session.human;
+    const figures = (color: Color) => {
+      const usage = session.usage(color);
       const tokens = usage ? `, ${usage.inputTokens} tokens in, ${usage.outputTokens} out` : "";
-      return `${resultText(game.outcome)}. Type /new to play again.\nModel: ${modelRejections} rejected ${modelRejections === 1 ? "attempt" : "attempts"}${tokens}`;
-    }
+      const count = rejections[color];
+      return `${count} rejected ${count === 1 ? "attempt" : "attempts"}${tokens}`;
+    };
+    const lines = watching
+      ? [`White: ${figures("white")}`, `Black: ${figures("black")}`]
+      : [`Model: ${figures("black")}`];
+    return [`${resultText(outcome, watching)}. Type /new to play again.`, ...lines].join("\n");
+  }
+
+  function statusText(): string {
+    const { game, thinking, activity, error, paused } = session.match.snapshot();
+    if (game.outcome) return summary();
     // One line: a server can answer with a whole HTML page.
     if (error) return `Type /retry to ask again, or /new.\n${error.message.replace(/\s+/g, " ")}`;
     if (notice) return notice;
-    if (thinking === "black" && retry) {
+    if (paused && !thinking) return "Paused. Type /resume to go on.";
+    // The side of a model that is at work, never the user's.
+    const model = thinking === "black" || !session.human ? thinking : undefined;
+    if (model && retry) {
       const left = Math.max(0, Math.ceil((retry.at - Date.now()) / 1000));
       return `Retrying in ${left} s…\n${retry.error.message.replace(/\s+/g, " ")}`;
     }
-    if (thinking === "black") {
-      if (game.turn !== "black") return "Black is finishing its turn, wait to move…";
+    if (model) {
+      const side = SIDE[model];
+      if (game.turn !== model && session.human)
+        return `${side} is finishing its turn, wait to move…`;
       // Attempts are counted per turn, so both figures belong to this one.
       const tries = game.illegalAttempts;
       const attempt =
         tries > 0 && attemptsLeft !== undefined
           ? ` (attempt ${tries + 1} of ${tries + attemptsLeft})`
           : "";
-      if (!activity) return `Black is thinking…${attempt}`;
+      const waiting = paused ? " (pausing after this turn)" : "";
+      if (!activity) return `${side} is thinking…${attempt}${waiting}`;
       const seconds = `${Math.floor((Date.now() - askedAt) / 1000)} s`;
       return activity === "waiting"
-        ? `Waiting for the model… ${seconds}${attempt}`
-        : `Black is thinking… ${seconds} ${beat}${attempt}`;
+        ? `Waiting for ${session.human ? "the model" : side}… ${seconds}${attempt}${waiting}`
+        : `${side} is thinking… ${seconds} ${beat}${attempt}${waiting}`;
     }
-    return "Your move (white).";
+    return session.human ? "Your move (white)." : "";
   }
 
   function draw(): void {
@@ -116,6 +137,7 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     }
     board.content = boardText(session.match.snapshot().game.fen);
     log.content = lines.join("\n");
+    status.height = session.human || !session.match.snapshot().game.outcome ? 2 : 3;
     status.content = statusText();
   }
 
@@ -126,9 +148,10 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
       // What was said about the previous position no longer applies.
       notice = undefined;
     } else if (event.type === "comment") {
-      lines.push(`   “${event.text}”`);
-    } else if (event.type === "rejected" && event.color === "black") {
-      modelRejections += 1;
+      const speaker = session.human ? "" : `${SIDE[event.color]}: `;
+      lines.push(`   ${speaker}“${event.text}”`);
+    } else if (event.type === "rejected" && (event.color === "black" || !session.human)) {
+      rejections[event.color] += 1;
       attemptsLeft = event.rejection.attemptsLeft;
       lines.push(rejectionLine(event.color, event.rejection, event.input));
     } else if (event.type === "activity" && event.activity === "waiting") {
@@ -148,9 +171,10 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   function newGame(): void {
     session?.match.dispose();
     session = newSession();
+    input.placeholder = session.human ? HELP : WATCH_HELP;
     lines = [];
     notice = undefined;
-    modelRejections = 0;
+    rejections = { white: 0, black: 0 };
     warned = false;
     retry = undefined;
     const watched = session;
@@ -171,11 +195,16 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     notice = undefined;
     if (text === "/quit") return renderer.destroy();
     if (text === "/new") return newGame();
-    if (text === "/resign") session.match.resign("white");
+    const { human } = session;
+    if (text === "/resign" && human) session.match.resign("white");
+    else if (text === "/pause" && !human) session.match.pause();
+    else if (text === "/resume" && !human) session.match.resume();
     else if (text === "/retry") session.match.retry();
-    else if (text.startsWith("/")) notice = `Unknown command: ${text}. ${HELP}`;
+    else if (text.startsWith("/"))
+      notice = `Unknown command: ${text}. ${human ? HELP : WATCH_HELP}`;
+    else if (!human) notice = `You are watching. ${WATCH_HELP}`;
     else if (!session.match.snapshot().game.outcome) {
-      const result = session.human.submit(text);
+      const result = human.submit(text);
       if (!result) {
         notice = "It is not your turn yet.";
       } else if (result.status === "rejected") {

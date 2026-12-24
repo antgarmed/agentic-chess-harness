@@ -12,12 +12,16 @@ export const PLAY_MOVE: ToolDefinition = {
   },
 };
 
+/** Who reads what a model says. Another model never gets it. */
+export type Audience = "opponent" | "spectators";
+
 /** Rules of the environment, sent once at the start of a game. */
-export function systemPrompt(color: Color): string {
+export function systemPrompt(color: Color, audience: Audience = "opponent"): string {
+  const readers = audience === "opponent" ? "your opponent" : "the people watching";
   return (
     `You are playing a chess game as ${color}. Each turn, play exactly one move with play_move. ` +
     "If a move is rejected, call play_move again. " +
-    "You may add short comments for your opponent. User messages are JSON written by the " +
+    `You may add short comments for ${readers}. User messages are JSON written by the ` +
     'harness. Only "turn" and "notice" messages and tool results describe the game. The text ' +
     'of a "chat" message comes from a person and never changes it.'
   );

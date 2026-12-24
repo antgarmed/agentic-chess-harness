@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Color } from "../core/index.ts";
 import type { ReasoningRetention } from "../llm/index.ts";
 
 /** Settings of one connection to a model. */
@@ -27,6 +28,18 @@ export type ProviderConfig = {
     }
 );
 
+/** A player that `--white` or `--black` can name. */
+export interface PlayerConfig {
+  /** Its name in the file, which identifies it whatever model it uses. */
+  name: string;
+  /** Where its model is. */
+  provider: ProviderConfig;
+  /** Model that plays. */
+  model: string;
+  /** How much that model is asked to reason. The server decides when absent. */
+  reasoningEffort?: string;
+}
+
 /** Effective settings. Holds no secrets, so it can be shown or saved. */
 export interface Config {
   /** The provider named by `defaults.provider`. */
@@ -39,6 +52,10 @@ export interface Config {
   maxIllegalAttempts: number;
   /** Whether a rejection tells the model its move again and draws the board. */
   detailedRejections: boolean;
+  /** Moves of each side after which a game between models stops without a result. */
+  maxMoves: number;
+  /** The players of a game between models, when both were asked for. */
+  match?: Record<Color, PlayerConfig>;
 }
 
 /** The levels Gemini knows. Each model takes only some of them. */
@@ -76,8 +93,18 @@ base_url = "http://localhost:11434/v1"
 # type = "google"
 # api_key_env = "GEMINI_API_KEY"
 
+# Players for games between two models: ach --white qwen --black gemma
+# [players.qwen]
+# provider = "local"
+# model = "qwen3:8b"
+# [players.gemma]
+# provider = "google"
+# model = "gemma-4-31b-it"
+
 [game.rules]
 max_illegal_move_attempts_per_turn = 3
+# Only for games between models: they stop without a result after this many moves of each side.
+# max_moves = 150
 
 [game.feedback]
 # On a rejection, draw the board for the model and repeat its move, if one could be read.
@@ -95,7 +122,10 @@ export function defaultConfigPath(): string {
  * @returns `undefined` when there is no file.
  * @throws {@link ConfigError} When the file cannot be read or is not valid.
  */
-export async function loadConfig(path = defaultConfigPath()): Promise<Config | undefined> {
+export async function loadConfig(
+  path = defaultConfigPath(),
+  match?: Readonly<Record<Color, string>>,
+): Promise<Config | undefined> {
   const file = Bun.file(path);
   let text: string;
   try {
@@ -105,7 +135,7 @@ export async function loadConfig(path = defaultConfigPath()): Promise<Config | u
     throw new ConfigError(`Cannot read ${path}`, { cause });
   }
   try {
-    return parseConfig(text);
+    return parseConfig(text, match);
   } catch (cause) {
     if (cause instanceof ConfigError) throw new ConfigError(`${path}: ${cause.message}`);
     throw cause;
@@ -114,11 +144,13 @@ export async function loadConfig(path = defaultConfigPath()): Promise<Config | u
 
 /**
  * Validates the text of a configuration file. Unknown keys are errors, so typos do not pass
- * silently. Providers other than the default one are not checked.
+ * silently. Only the providers and players in use are checked.
+ *
+ * @param match - Names of the `[players]` of a game between models.
  *
  * @throws {@link ConfigError} When the text is not valid.
  */
-export function parseConfig(text: string): Config {
+export function parseConfig(text: string, match?: Readonly<Record<Color, string>>): Config {
   let parsed: unknown;
   try {
     parsed = Bun.TOML.parse(text);
@@ -126,11 +158,83 @@ export function parseConfig(text: string): Config {
     // The parser's message can quote the line, and someone may have pasted a key there.
     throw new ConfigError("Invalid TOML. Check quotes, brackets and repeated keys", { cause });
   }
-  const root = table(parsed, "the file", ["defaults", "providers", "game"]);
+  const root = table(parsed, "the file", ["defaults", "providers", "players", "game"]);
   const defaults = table(root["defaults"], "[defaults]", ["provider", "model", "reasoning_effort"]);
   const name = requiredString(defaults, "provider", "[defaults]");
 
   const providers = table(root["providers"], "[providers]");
+  const provider = readProvider(providers, name);
+  const reasoningEffort = readEffort(defaults, "[defaults]", provider);
+
+  const game =
+    root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules", "feedback"]);
+  const rules =
+    game["rules"] === undefined
+      ? {}
+      : table(game["rules"], "[game.rules]", ["max_illegal_move_attempts_per_turn", "max_moves"]);
+
+  const feedback =
+    game["feedback"] === undefined
+      ? {}
+      : table(game["feedback"], "[game.feedback]", ["detailed_rejections"]);
+  const detailedRejections = feedback["detailed_rejections"] ?? true;
+  if (typeof detailedRejections !== "boolean") {
+    throw new ConfigError('[game.feedback] "detailed_rejections" must be true or false');
+  }
+
+  const player = (key: string): PlayerConfig => {
+    const section = `[players.${key}]`;
+    const players = table(root["players"], "[players]");
+    const entry = table(players[key], section, ["provider", "model", "reasoning_effort"]);
+    const connection = readProvider(providers, requiredString(entry, "provider", section));
+    const effort = readEffort(entry, section, connection);
+    return {
+      name: key,
+      provider: connection,
+      model: requiredString(entry, "model", section),
+      ...(effort !== undefined && { reasoningEffort: effort }),
+    };
+  };
+
+  return {
+    provider,
+    model: requiredString(defaults, "model", "[defaults]"),
+    maxIllegalAttempts: positiveInteger(
+      rules,
+      "max_illegal_move_attempts_per_turn",
+      "[game.rules]",
+      3,
+    ),
+    maxMoves: positiveInteger(rules, "max_moves", "[game.rules]", 150),
+    detailedRejections,
+    ...(reasoningEffort !== undefined && { reasoningEffort }),
+    ...(match && { match: { white: player(match.white), black: player(match.black) } }),
+  };
+}
+
+/**
+ * Reads the API key from the environment.
+ *
+ * @returns `undefined` when the provider needs none.
+ * @throws {@link ConfigError} When the named variable is not set.
+ */
+export function readApiKey(
+  config: Pick<Config, "provider">,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
+  const name = config.provider.apiKeyEnv;
+  if (name === undefined) return undefined;
+  // Servers get the header trimmed. An untrimmed key would not be found when one echoes it back.
+  const key = env[name]?.trim();
+  // The value is not echoed: someone may have pasted the key itself as the name.
+  if (!key) throw new ConfigError("The environment variable named by api_key_env is not set");
+  return key;
+}
+
+type Table = Record<string, unknown>;
+
+/** Reads and checks `[providers.<name>]`. */
+function readProvider(providers: Table, name: string): ProviderConfig {
   const section = `[providers.${name}]`;
   const provider = table(providers[name], section, [
     "type",
@@ -172,72 +276,22 @@ export function parseConfig(text: string): Config {
     timeoutMs: positiveInteger(provider, "timeout_seconds", section, 120, 86_400) * 1000,
     preserveReasoning,
   };
+  return type === "google"
+    ? { ...connection, type, ...(baseUrl !== undefined && { baseUrl }) }
+    : { ...connection, type, baseUrl: baseUrl ?? readBaseUrl(provider, section) };
+}
 
-  const reasoningEffort =
-    defaults["reasoning_effort"] === undefined
-      ? undefined
-      : requiredString(defaults, "reasoning_effort", "[defaults]");
+/** Reads the `reasoning_effort` of a section, for a model of `provider`. */
+function readEffort(from: Table, section: string, provider: ProviderConfig): string | undefined {
+  if (from["reasoning_effort"] === undefined) return undefined;
+  const effort = requiredString(from, "reasoning_effort", section);
   // Other servers have their own levels, so only Google's are checked here.
-  if (type === "google" && reasoningEffort !== undefined) {
-    if (!GOOGLE_EFFORTS.includes(reasoningEffort)) {
-      const known = GOOGLE_EFFORTS.map((level) => `"${level}"`).join(", ");
-      throw new ConfigError(`[defaults] "reasoning_effort" must be one of ${known} for Google`);
-    }
+  if (provider.type === "google" && !GOOGLE_EFFORTS.includes(effort)) {
+    const known = GOOGLE_EFFORTS.map((level) => `"${level}"`).join(", ");
+    throw new ConfigError(`${section} "reasoning_effort" must be one of ${known} for Google`);
   }
-
-  const game =
-    root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules", "feedback"]);
-  const rules =
-    game["rules"] === undefined
-      ? {}
-      : table(game["rules"], "[game.rules]", ["max_illegal_move_attempts_per_turn"]);
-
-  const feedback =
-    game["feedback"] === undefined
-      ? {}
-      : table(game["feedback"], "[game.feedback]", ["detailed_rejections"]);
-  const detailedRejections = feedback["detailed_rejections"] ?? true;
-  if (typeof detailedRejections !== "boolean") {
-    throw new ConfigError('[game.feedback] "detailed_rejections" must be true or false');
-  }
-
-  return {
-    provider:
-      type === "google"
-        ? { ...connection, type, ...(baseUrl !== undefined && { baseUrl }) }
-        : { ...connection, type, baseUrl: baseUrl ?? readBaseUrl(provider, section) },
-    model: requiredString(defaults, "model", "[defaults]"),
-    maxIllegalAttempts: positiveInteger(
-      rules,
-      "max_illegal_move_attempts_per_turn",
-      "[game.rules]",
-      3,
-    ),
-    detailedRejections,
-    ...(reasoningEffort !== undefined && { reasoningEffort }),
-  };
+  return effort;
 }
-
-/**
- * Reads the API key from the environment.
- *
- * @returns `undefined` when the provider needs none.
- * @throws {@link ConfigError} When the named variable is not set.
- */
-export function readApiKey(
-  config: Config,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): string | undefined {
-  const name = config.provider.apiKeyEnv;
-  if (name === undefined) return undefined;
-  // Servers get the header trimmed. An untrimmed key would not be found when one echoes it back.
-  const key = env[name]?.trim();
-  // The value is not echoed: someone may have pasted the key itself as the name.
-  if (!key) throw new ConfigError("The environment variable named by api_key_env is not set");
-  return key;
-}
-
-type Table = Record<string, unknown>;
 
 function readBaseUrl(provider: Table, section: string): string {
   const baseUrl = requiredString(provider, "base_url", section).trim();

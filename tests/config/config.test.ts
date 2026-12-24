@@ -32,6 +32,7 @@ describe("parse", () => {
       model: "qwen3:8b",
       maxIllegalAttempts: 3,
       detailedRejections: true,
+      maxMoves: 150,
     });
   });
 
@@ -138,5 +139,28 @@ describe("API key", () => {
     expect(() => readApiKey(config, { KEY: "  " })).toThrow(ConfigError);
     expect(() => readApiKey(config, {})).toThrow(ConfigError);
     expect(readApiKey(parseConfig(base), {})).toBeUndefined();
+  });
+});
+
+describe("players", () => {
+  const text = `${EXAMPLE_CONFIG}
+[players.a]
+provider = "local"
+model = "small"
+reasoning_effort = "low"
+
+[players.b]
+provider = "local"
+model = "big"
+`;
+
+  test("reads the two that were asked for", () => {
+    const { match } = parseConfig(text, { white: "b", black: "a" });
+    expect(match?.white).toMatchObject({ name: "b", model: "big" });
+    expect(match?.black).toMatchObject({ name: "a", model: "small", reasoningEffort: "low" });
+  });
+
+  test("names the player that is missing", () => {
+    expect(() => parseConfig(text, { white: "a", black: "c" })).toThrow("[players.c]");
   });
 });

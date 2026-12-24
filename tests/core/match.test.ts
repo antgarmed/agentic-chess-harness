@@ -347,3 +347,21 @@ describe("activity", () => {
     expect(match.snapshot()).not.toHaveProperty("activity");
   });
 });
+
+test("gives no turn while paused", async () => {
+  const white = createHumanPlayer();
+  const black = createHumanPlayer();
+  const match = createMatch(createGame(), { white, black });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  match.start();
+  match.pause();
+  white.submit("e4");
+  await settle();
+  expect(match.snapshot()).toMatchObject({ paused: true });
+  expect(match.snapshot().thinking).toBeUndefined();
+  expect(black.submit("e5")).toBeUndefined();
+
+  match.resume();
+  expect(match.snapshot().thinking).toBe("black");
+  match.dispose();
+});
