@@ -59,6 +59,22 @@ same player can take both sides. The game starts by itself; `/pause` stops it af
 progress and `/resume` goes on. The models don't get each other's comments. A game that reaches
 `max_moves` moves of each side (150 by default) ends without a result, which is not a draw.
 
+## ChatGPT account
+
+You can sign in with your ChatGPT account (Plus or Pro) to see which models your plan offers to
+ACH. Playing with them is not possible yet. This uses OpenAI's
+[Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source), in preview.
+
+```sh
+ach login chatgpt     # opens the browser, then lists the models
+ach models chatgpt
+ach logout chatgpt
+```
+
+From the sources, `ach` is `bun run start`. The browser must run on the same computer as ACH. The
+tokens are kept in `~/.ach/auth.json`, which on Linux only your user can read. Delete that file to
+change accounts.
+
 ## Saved games
 
 Each game is saved in `~/.ach/games/`, one [JSON Lines](https://jsonlines.org) file per game,
