@@ -53,7 +53,8 @@ model = "gemma-4-31b-it"
 bun run start --white qwen --black gemma
 ```
 
-Each `provider` is a `[providers.<name>]` of the same file, and `[game]` applies to both players. The
+Each `provider` is a `[providers.<name>]` of the same file, and `[game]` applies to both players. A
+game between two players does not need `[defaults]`. The
 same player can take both sides. The game starts by itself; `/pause` stops it after the turn in
 progress and `/resume` goes on. The models don't get each other's comments. A game that reaches
 `max_moves` moves of each side (150 by default) ends without a result, which is not a draw.

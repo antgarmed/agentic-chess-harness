@@ -63,15 +63,14 @@ async function configuredOptions(
 ): Promise<AppOptions | undefined> {
   const config = await loadConfig(defaultConfigPath(), players);
   if (!config) return undefined;
-  const { match } = config;
-  const title = match
-    ? `${match.white.name} (white) vs ${match.black.name} (black)`
+  const title = config.match
+    ? `${config.match.white.name} (white) vs ${config.match.black.name} (black)`
     : `${config.model} (${config.provider.name}) · ${config.reasoningEffort ?? "default"} effort`;
   return {
     title: `Agentic Chess Harness · ${title}`,
     newSession: createSessionFactory({
-      models: match
-        ? { white: modelSettings(match.white), black: modelSettings(match.black) }
+      models: config.match
+        ? { white: modelSettings(config.match.white), black: modelSettings(config.match.black) }
         : { black: modelSettings(config) },
       maxIllegalAttempts: config.maxIllegalAttempts,
       maxMoves: config.maxMoves,

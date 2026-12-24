@@ -40,22 +40,34 @@ export interface PlayerConfig {
   reasoningEffort?: string;
 }
 
-/** Effective settings. Holds no secrets, so it can be shown or saved. */
-export interface Config {
+/** Settings that hold for any game. */
+interface Rules {
+  /** Rejected attempts in one turn that make a model forfeit. */
+  maxIllegalAttempts: number;
+  /** Whether a rejection tells the model its move again and draws the board. */
+  detailedRejections: boolean;
+  /** Moves of each side after which a game between models stops without a result. */
+  maxMoves: number;
+}
+
+/** Settings of a game against the model of `[defaults]`. Holds no secrets, so it can be saved. */
+export interface Config extends Rules {
   /** The provider named by `defaults.provider`. */
   provider: ProviderConfig;
   /** Model that plays. */
   model: string;
   /** How much that model is asked to reason. The server decides when absent. */
   reasoningEffort?: string;
-  /** Rejected attempts in one turn that make the model forfeit. */
-  maxIllegalAttempts: number;
-  /** Whether a rejection tells the model its move again and draws the board. */
-  detailedRejections: boolean;
-  /** Moves of each side after which a game between models stops without a result. */
-  maxMoves: number;
-  /** The players of a game between models, when both were asked for. */
-  match?: Record<Color, PlayerConfig>;
+  /** Only in a {@link MatchConfig}. */
+  match?: never;
+}
+
+/** Settings of a game between two `[players]`, which does not use `[defaults]`. */
+export interface MatchConfig extends Rules {
+  /** The players that were asked for. */
+  match: Record<Color, PlayerConfig>;
+  /** Only in a {@link Config}. */
+  provider?: never;
 }
 
 /** The levels Gemini knows. Each model takes only some of them. */
@@ -122,10 +134,15 @@ export function defaultConfigPath(): string {
  * @returns `undefined` when there is no file.
  * @throws {@link ConfigError} When the file cannot be read or is not valid.
  */
+export async function loadConfig(path?: string): Promise<Config | undefined>;
+export async function loadConfig(
+  path: string,
+  match: Readonly<Record<Color, string>> | undefined,
+): Promise<Config | MatchConfig | undefined>;
 export async function loadConfig(
   path = defaultConfigPath(),
   match?: Readonly<Record<Color, string>>,
-): Promise<Config | undefined> {
+): Promise<Config | MatchConfig | undefined> {
   const file = Bun.file(path);
   let text: string;
   try {
@@ -146,11 +163,21 @@ export async function loadConfig(
  * Validates the text of a configuration file. Unknown keys are errors, so typos do not pass
  * silently. Only the providers and players in use are checked.
  *
- * @param match - Names of the `[players]` of a game between models.
+ * @param match - Names of the `[players]` of a game between models. With them, `[defaults]` is
+ * neither needed nor read.
  *
  * @throws {@link ConfigError} When the text is not valid.
  */
-export function parseConfig(text: string, match?: Readonly<Record<Color, string>>): Config {
+export function parseConfig(text: string): Config;
+export function parseConfig(text: string, match: Readonly<Record<Color, string>>): MatchConfig;
+export function parseConfig(
+  text: string,
+  match?: Readonly<Record<Color, string>>,
+): Config | MatchConfig;
+export function parseConfig(
+  text: string,
+  match?: Readonly<Record<Color, string>>,
+): Config | MatchConfig {
   let parsed: unknown;
   try {
     parsed = Bun.TOML.parse(text);
@@ -159,12 +186,7 @@ export function parseConfig(text: string, match?: Readonly<Record<Color, string>
     throw new ConfigError("Invalid TOML. Check quotes, brackets and repeated keys", { cause });
   }
   const root = table(parsed, "the file", ["defaults", "providers", "players", "game"]);
-  const defaults = table(root["defaults"], "[defaults]", ["provider", "model", "reasoning_effort"]);
-  const name = requiredString(defaults, "provider", "[defaults]");
-
-  const providers = table(root["providers"], "[providers]");
-  const provider = readProvider(providers, name);
-  const reasoningEffort = readEffort(defaults, "[defaults]", provider);
+  const providers = () => table(root["providers"], "[providers]");
 
   const game =
     root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules", "feedback"]);
@@ -182,11 +204,22 @@ export function parseConfig(text: string, match?: Readonly<Record<Color, string>
     throw new ConfigError('[game.feedback] "detailed_rejections" must be true or false');
   }
 
+  const shared: Rules = {
+    maxIllegalAttempts: positiveInteger(
+      rules,
+      "max_illegal_move_attempts_per_turn",
+      "[game.rules]",
+      3,
+    ),
+    maxMoves: positiveInteger(rules, "max_moves", "[game.rules]", 150),
+    detailedRejections,
+  };
+
   const player = (key: string): PlayerConfig => {
     const section = `[players.${key}]`;
     const players = table(root["players"], "[players]");
     const entry = table(players[key], section, ["provider", "model", "reasoning_effort"]);
-    const connection = readProvider(providers, requiredString(entry, "provider", section));
+    const connection = readProvider(providers(), requiredString(entry, "provider", section));
     const effort = readEffort(entry, section, connection);
     return {
       name: key,
@@ -196,19 +229,22 @@ export function parseConfig(text: string, match?: Readonly<Record<Color, string>
     };
   };
 
+  if (match)
+    return { ...shared, match: { white: player(match.white), black: player(match.black) } };
+
+  if (root["defaults"] === undefined) {
+    throw new ConfigError(
+      "Missing table [defaults], the model you play against. Only --white with --black works without it",
+    );
+  }
+  const defaults = table(root["defaults"], "[defaults]", ["provider", "model", "reasoning_effort"]);
+  const provider = readProvider(providers(), requiredString(defaults, "provider", "[defaults]"));
+  const reasoningEffort = readEffort(defaults, "[defaults]", provider);
   return {
+    ...shared,
     provider,
     model: requiredString(defaults, "model", "[defaults]"),
-    maxIllegalAttempts: positiveInteger(
-      rules,
-      "max_illegal_move_attempts_per_turn",
-      "[game.rules]",
-      3,
-    ),
-    maxMoves: positiveInteger(rules, "max_moves", "[game.rules]", 150),
-    detailedRejections,
     ...(reasoningEffort !== undefined && { reasoningEffort }),
-    ...(match && { match: { white: player(match.white), black: player(match.black) } }),
   };
 }
 

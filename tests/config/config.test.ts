@@ -160,6 +160,18 @@ model = "big"
     expect(match?.black).toMatchObject({ name: "a", model: "small", reasoningEffort: "low" });
   });
 
+  test("needs no [defaults] when both sides are players", () => {
+    const config = parseConfig(text.replace(/\[defaults\][^[]*/, ""), { white: "a", black: "b" });
+    expect(config.match.white.model).toBe("small");
+    expect(config.provider).toBeUndefined();
+  });
+
+  test("still needs [defaults] to play against a model", () => {
+    expect(() => parseConfig(text.replace(/\[defaults\][^[]*/, ""))).toThrow(
+      "Missing table [defaults], the model you play against",
+    );
+  });
+
   test("names the player that is missing", () => {
     expect(() => parseConfig(text, { white: "a", black: "c" })).toThrow("[players.c]");
   });
