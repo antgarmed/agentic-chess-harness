@@ -34,7 +34,7 @@ jobs:
       # Checks what people download: the unpacked archive, not the build output.
       - run: |
           cd dist/release
-          if [ "$RUNNER_OS" = Windows ]; then unzip -q ./*.zip; else tar -xzf ./*.tar.gz; fi
+          if [ "$RUNNER_OS" = Windows ]; then "$SYSTEMROOT/System32/tar.exe" -xf ./*.zip; else tar -xzf ./*.tar.gz; fi
           ./ach-*/ach --version
           ./ach-*/ach --check
           rm -r ./ach-*/

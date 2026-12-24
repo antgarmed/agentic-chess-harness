@@ -50,7 +50,7 @@ jobs:
       - run: |
           cd dist/release
           mkdir unpacked
-          if [ "$RUNNER_OS" = Windows ]; then unzip -q ./ach-*.zip -d unpacked; else tar -xzf ./ach-*.tar.gz -C unpacked; fi
+          if [ "$RUNNER_OS" = Windows ]; then "$SYSTEMROOT/System32/tar.exe" -xf ./ach-*.zip -C unpacked; else tar -xzf ./ach-*.tar.gz -C unpacked; fi
           ./unpacked/ach-*/ach --version
           ./unpacked/ach-*/ach --check
           rm -r unpacked
