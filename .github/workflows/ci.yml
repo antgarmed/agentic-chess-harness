@@ -30,10 +30,17 @@ jobs:
       - run: bun run typecheck
       - run: bun test
       - run: bun run build
-      - run: ./dist/ach --version && ./dist/ach --check
+      - run: bun run package
+      # Checks what people download: the unpacked archive, not the build output.
+      - run: |
+          cd dist/release
+          if [ "$RUNNER_OS" = Windows ]; then "$SYSTEMROOT/System32/tar.exe" -xf ./*.zip; else tar -xzf ./*.tar.gz; fi
+          ./ach-*/ach --version
+          ./ach-*/ach --check
+          rm -r ./ach-*/
         shell: bash
       - uses: actions/upload-artifact@v7
         with:
           name: ach-${{ runner.os }}
-          path: dist/ach*
+          path: dist/release/*
           retention-days: 7
