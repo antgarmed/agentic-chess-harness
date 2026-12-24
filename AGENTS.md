@@ -58,3 +58,6 @@ Fix bugs test first: write a test that fails because of the bug, run it to see i
 ## Commits and pull requests
 
 If you credit an AI agent, use only a `Co-Authored-By` commit trailer.
+
+release-please owns the version in `package.json`, `.release-please-manifest.json` and
+`CHANGELOG.md`. Don't edit them by hand.

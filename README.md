@@ -8,7 +8,8 @@ picks the moves.
 
 ## Requirements
 
-[Bun](https://bun.com) 1.5.0 (pinned in `.bun-version`).
+[Bun](https://bun.com) 1.5.0 (pinned in `.bun-version`). Releases have executables for Linux and
+Windows (x64) that don't need it: unpack one and run `ach`.
 
 ## Play
 
@@ -129,6 +130,18 @@ bun fmt             # format every file (`bun fmt --check` only reports)
 bun lint            # lint, type-aware rules included (`bun lint --fix` fixes what it can)
 bun run typecheck   # strict type check with `bun check`
 ```
+
+## Releases
+
+[release-please](https://github.com/googleapis/release-please) keeps a pull request open with the
+next version and `CHANGELOG.md`, both taken from the commit titles on `main`. Merging it publishes
+the release, with the executables, their checksums and the sources of the LGPL code they contain.
+
+While the version is `0.x`, `feat` and breaking changes raise the minor version and `fix` the patch.
+Mark a breaking change with `!` in the pull request title (`feat!: ...`): squash commits have no
+body to say it in.
+
+To try the archive of your platform locally, run `bun run build` and then `bun run package`.
 
 ## Security
 
