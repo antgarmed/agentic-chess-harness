@@ -211,3 +211,19 @@ describe("outcomes", () => {
     expect(game.snapshot().outcome).toEqual({ kind: "resignation", winner: "black" });
   });
 });
+
+describe("move limit", () => {
+  test("stops the game once both sides have made their moves", () => {
+    const game = createGame({ maxMoves: 1 });
+    game.submitMove("e4");
+    expect(game.snapshot().status).toBe("active");
+    game.submitMove("e5");
+    expect(game.snapshot().outcome).toEqual({ kind: "move_limit" });
+  });
+
+  test("gives way to a result on the board", () => {
+    const game = createGame({ maxMoves: 2 });
+    for (const move of ["f3", "e5", "g4", "Qh4"]) game.submitMove(move);
+    expect(game.snapshot().outcome).toEqual({ kind: "checkmate", winner: "black" });
+  });
+});

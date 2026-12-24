@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Match, MatchEvent } from "../core/index.ts";
+import type { Color, Match, MatchEvent } from "../core/index.ts";
 import { ProviderError, type ModelProvider } from "../llm/index.ts";
 
 /** Version of the file format. It changes when an existing line changes its meaning. */
@@ -28,9 +28,10 @@ export interface RecorderOptions {
 export interface GameRecorder {
   /**
    * Records what goes through `provider`. A request holds only the messages that are new since the
-   * previous one, so use it for one conversation.
+   * previous one, so call this once for each conversation. Its lines carry `color`, to tell the
+   * sides apart.
    */
-  provider(provider: ModelProvider): ModelProvider;
+  provider(provider: ModelProvider, color: Color): ModelProvider;
   /** Records the moves, rejections, comments and result of `match`. Call it before it starts. */
   watch(match: Match): void;
   /** The error that stopped the recording, if any. */
@@ -68,7 +69,7 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
   write("game_started", { v: LOG_VERSION, ...header }, started);
 
   return {
-    provider(provider) {
+    provider(provider, color) {
       /** Messages of the conversation already in the file. */
       let recorded = 0;
 
@@ -76,6 +77,7 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
         async complete(request, signal, onProgress) {
           const fresh = request.messages.slice(recorded);
           write("model_request", {
+            color,
             // Answers of the model are already there, as `model_response`.
             messages: fresh.filter((message) => message.role !== "assistant"),
             ...(recorded === 0 && { tools: request.tools }),
@@ -88,17 +90,18 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
           // Written as soon as it happens: on quit the process may not wait for the provider.
           const cancel = () => {
             settled = true;
-            write("model_error", { code: "cancelled", ms: ms() });
+            write("model_error", { color, code: "cancelled", ms: ms() });
           };
           signal.addEventListener("abort", cancel, { once: true });
 
           try {
             const response = await provider.complete(request, signal, onProgress);
-            if (!settled) write("model_response", { ...response, ms: ms() });
+            if (!settled) write("model_response", { color, ...response, ms: ms() });
             return response;
           } catch (error) {
             if (!settled) {
               write("model_error", {
+                color,
                 ...(error instanceof ProviderError && { code: error.code }),
                 message: error instanceof Error ? error.message : String(error),
                 ms: ms(),

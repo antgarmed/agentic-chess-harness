@@ -20,7 +20,8 @@ export function boardText(fen: string): StyledText {
   return new StyledText(chunks);
 }
 
-const SIDE: Record<Color, string> = { white: "White", black: "Black" };
+/** How each side is called on screen. */
+export const SIDE: Record<Color, string> = { white: "White", black: "Black" };
 
 /** One line of the transcript for an accepted move. */
 export function moveLine(color: Color, move: PlayedMove, ply: number): string {
@@ -59,13 +60,15 @@ export function refusal(input: string, rejection: Rejected): string {
     : `Not a legal move: ${input}`;
 }
 
-/** The result of a game, from the point of view of the user, who plays white. */
-export function resultText(outcome: Outcome): string {
+/** The result of a game, from the point of view of the user, who plays white, unless `watching`. */
+export function resultText(outcome: Outcome, watching = false): string {
+  if (outcome.kind === "move_limit") return "No result: the move limit was reached";
   if (outcome.kind === "draw") return `Draw: ${outcome.reason.replaceAll("_", " ")}`;
   const how = {
     checkmate: "by checkmate",
     resignation: "by resignation",
     illegal_attempts: "by illegal attempts",
   }[outcome.kind];
+  if (watching) return `${SIDE[outcome.winner]} wins ${how}`;
   return `${outcome.winner === "white" ? "You win" : "You lose"} ${how}`;
 }

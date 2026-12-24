@@ -1,5 +1,12 @@
 import type { MoveResult, Player, Turn } from "../core/index.ts";
-import { noticeMessage, PLAY_MOVE, systemPrompt, toolResult, turnMessage } from "./prompt.ts";
+import {
+  type Audience,
+  noticeMessage,
+  PLAY_MOVE,
+  systemPrompt,
+  toolResult,
+  turnMessage,
+} from "./prompt.ts";
 import type { Message, ModelProvider, ToolCall } from "./provider.ts";
 
 /** What a model player plays with. */
@@ -12,6 +19,8 @@ export interface LlmPlayerOptions {
   reasoningEffort?: string;
   /** Whether a rejection repeats the refused move and draws the board. On by default. */
   detailedRejections?: boolean;
+  /** Who the model is told that reads its comments. Its opponent by default. */
+  audience?: Audience;
 }
 
 /**
@@ -20,7 +29,7 @@ export interface LlmPlayerOptions {
  * be asked forever.
  */
 export function createLlmPlayer(options: LlmPlayerOptions): Player {
-  const { provider, model, reasoningEffort, detailedRejections = true } = options;
+  const { provider, model, reasoningEffort, detailedRejections = true, audience } = options;
   const messages: Message[] = [];
   /** History length of the last announced turn, so that a retry does not announce it again. */
   let announced: number | undefined;
@@ -31,7 +40,7 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
     async takeTurn(turn, signal) {
       const start = turn.snapshot;
       if (messages.length === 0) {
-        messages.push({ role: "system", content: systemPrompt(start.turn) });
+        messages.push({ role: "system", content: systemPrompt(start.turn, audience) });
       }
       if (announced !== start.history.length) {
         announced = start.history.length;

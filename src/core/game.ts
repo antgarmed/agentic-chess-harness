@@ -16,6 +16,8 @@ export interface GameOptions {
   fen?: string;
   /** Rejected attempts in one turn that forfeit the game. A side without a value has no limit. */
   maxIllegalAttempts?: Partial<Record<Color, number>>;
+  /** Accepted moves of each side after which the game stops without a result. No limit if absent. */
+  maxMoves?: number;
 }
 
 /** The referee: it owns the real state and applies only legal moves. */
@@ -47,6 +49,11 @@ export function createGame(options: GameOptions = {}): Game {
     if (!Number.isInteger(limit) || limit < 1) {
       throw new RangeError("maxIllegalAttempts must be a positive integer");
     }
+  }
+
+  const { maxMoves } = options;
+  if (maxMoves !== undefined && (!Number.isInteger(maxMoves) || maxMoves < 1)) {
+    throw new RangeError("maxMoves must be a positive integer");
   }
 
   const history: PlayedMove[] = [];
@@ -87,6 +94,10 @@ export function createGame(options: GameOptions = {}): Game {
       history.push(played);
       illegalAttempts = 0;
       outcome = boardOutcome(chess, recordPosition());
+      // A result on the board comes first.
+      if (maxMoves !== undefined && history.length >= 2 * maxMoves) {
+        outcome ??= { kind: "move_limit" };
+      }
       return { status: "accepted", ...played };
     },
 

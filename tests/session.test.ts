@@ -8,13 +8,12 @@ test.each([true, false])(
     const call = { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e4"}' }] };
     const provider = createMockProvider([call]);
     const session = createSessionFactory({
-      provider,
-      model: "m",
+      models: { black: { provider, model: "m" } },
       maxIllegalAttempts: 3,
       detailedRejections: detailed,
     })();
     session.match.start();
-    session.human.submit("e4");
+    session.human?.submit("e4");
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     const rejection = provider.requests[1]?.messages.at(-1) as { content: string };
@@ -27,15 +26,37 @@ test("asks the model for the configured reasoning effort", async () => {
   const call = { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e5"}' }] };
   const provider = createMockProvider([call]);
   const session = createSessionFactory({
-    provider,
-    model: "m",
-    reasoningEffort: "high",
+    models: { black: { provider, model: "m", reasoningEffort: "high" } },
     maxIllegalAttempts: 3,
   })();
   session.match.start();
-  session.human.submit("e4");
+  session.human?.submit("e4");
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   expect(provider.requests[0]?.reasoningEffort).toBe("high");
   session.match.dispose();
+});
+
+test("plays two models against each other until the move limit", async () => {
+  const play = (move: string) => ({
+    toolCalls: [{ id: move, name: "play_move", arguments: JSON.stringify({ move }) }],
+    usage: { inputTokens: 1, outputTokens: 1 },
+  });
+  const done = { toolCalls: [] };
+  const white = createMockProvider([play("e4"), done]);
+  const black = createMockProvider([play("e5"), done]);
+  const session = createSessionFactory({
+    models: { white: { provider: white, model: "a" }, black: { provider: black, model: "b" } },
+    maxIllegalAttempts: 3,
+    maxMoves: 1,
+  })();
+  session.match.start();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  expect(session.human).toBeUndefined();
+  expect(session.match.snapshot().game.outcome).toEqual({ kind: "move_limit" });
+  expect(session.usage("white")).toEqual({ inputTokens: 1, outputTokens: 1 });
+  expect((black.requests[0]?.messages[0] as { content: string }).content).toContain(
+    "the people watching",
+  );
 });

@@ -4,7 +4,7 @@ A harness for LLMs to play chess without a chess engine choosing their moves. Th
 the game state, enforces the rules and gives the model its context and tools. The model alone
 picks the moves.
 
-**Status:** first playable version. You play white in the terminal against a model that plays black.
+**Status:** early. In the terminal, you play white against a model, or you watch two models play.
 
 ## Requirements
 
@@ -34,6 +34,31 @@ PageUp and PageDown scroll the transcript.
 When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
 the server reports them.
 
+## Two models
+
+Name the players in the configuration and choose a color for each:
+
+```toml
+[players.qwen]
+provider = "local"
+model = "qwen3:8b"
+# reasoning_effort = "low"
+
+[players.gemma]
+provider = "google"
+model = "gemma-4-31b-it"
+```
+
+```sh
+bun run start --white qwen --black gemma
+```
+
+Each `provider` is a `[providers.<name>]` of the same file, and `[game]` applies to both players. A
+game between two players does not need `[defaults]`. The
+same player can take both sides. The game starts by itself; `/pause` stops it after the turn in
+progress and `/resume` goes on. The models don't get each other's comments. A game that reaches
+`max_moves` moves of each side (150 by default) ends without a result, which is not a draw.
+
 ## Saved games
 
 Each game is saved in `~/.ach/games/`, one [JSON Lines](https://jsonlines.org) file per game,
@@ -41,6 +66,9 @@ written as the game goes. The file starts with the first accepted move. It holds
 credentials), every message sent to the model, its answers with the reasoning that the server
 returns, errors (for an unusable or cut off answer, only the error message), moves, rejected attempts
 with what was sent, and the result. Nothing is deleted automatically.
+
+The lines about requests, answers and errors of a model carry its `color`, and a named player is
+saved with its name.
 
 Each line has a `type` and a `time`: `game_started` (with the format version, `v`), `model_request`
 (only the messages that are new), `model_response`, `model_error`, `move_played`, `move_rejected`,
@@ -81,6 +109,8 @@ base_url = "http://localhost:11434/v1"
 
 [game.rules]
 max_illegal_move_attempts_per_turn = 3
+# Only for games between two models.
+# max_moves = 150
 
 [game.feedback]
 # On a rejection, draw the board for the model and repeat its move, if one could be read.
@@ -118,7 +148,7 @@ the game.
 
 ## Limitations
 
-- You always play white, and there is one model per run. Restart to change the configuration.
+- Against a model you always play white. Players are chosen at start; restart to change them.
 - A saved game can't be resumed, and there is no PGN export yet.
 - The model has one tool, `play_move`. It cannot query the board yet.
 - You can't write to the model.

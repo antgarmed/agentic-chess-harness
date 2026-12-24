@@ -5,12 +5,16 @@ export type Color = "white" | "black";
 export type DrawReason =
   "stalemate" | "insufficient_material" | "threefold_repetition" | "fifty_moves";
 
-/** How a finished game ended. `illegal_attempts` is a forfeit: the loser used up its attempts. */
+/**
+ * How a finished game ended. `illegal_attempts` is a forfeit: the loser used up its attempts.
+ * `move_limit` is a game cut off without a result, which is not a draw.
+ */
 export type Outcome =
   | { kind: "checkmate"; winner: Color }
   | { kind: "draw"; reason: DrawReason }
   | { kind: "resignation"; winner: Color }
-  | { kind: "illegal_attempts"; winner: Color };
+  | { kind: "illegal_attempts"; winner: Color }
+  | { kind: "move_limit" };
 
 /** An accepted move in canonical notation, however it was typed. */
 export interface PlayedMove {

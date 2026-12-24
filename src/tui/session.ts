@@ -1,7 +1,7 @@
-import type { HumanPlayer, Match } from "../core/index.ts";
+import type { Color, HumanPlayer, Match } from "../core/index.ts";
 import type { PendingRetry } from "../llm/index.ts";
 
-/** Tokens spent by the model in one game, as far as the provider reports them. */
+/** Tokens spent by one model in a game, as far as the provider reports them. */
 export interface TokenUsage {
   /** Tokens sent, the whole conversation each time. */
   inputTokens: number;
@@ -9,14 +9,17 @@ export interface TokenUsage {
   outputTokens: number;
 }
 
-/** One game ready to be shown: the user plays white. */
+/**
+ * One game ready to be shown: the user plays white against a model that plays black, or watches two
+ * models.
+ */
 export interface Session {
   /** Not started yet. */
   match: Match;
-  /** The white player of the match. */
-  human: HumanPlayer;
-  /** Tokens spent so far, or `undefined` if none were reported. */
-  usage(): TokenUsage | undefined;
+  /** The white player of the match. Absent when two models play. */
+  human?: HumanPlayer;
+  /** Tokens spent so far by a side, or `undefined` if none were reported. */
+  usage(color: Color): TokenUsage | undefined;
   /**
    * Calls `listener` when a failed request starts waiting to be sent again, and with `undefined`
    * when the wait ends. There is one listener; a later call replaces it.

@@ -10,6 +10,8 @@ export interface MatchSnapshot {
   readonly thinking?: Color;
   /** The last thing that player reported in this turn, if it did. */
   readonly activity?: Activity;
+  /** No new turn will be given until {@link Match.resume}. The running one goes on. */
+  readonly paused?: true;
   /** Technical error that paused the match. `retry` resumes it. */
   readonly error?: Error;
 }
@@ -46,6 +48,10 @@ export interface Match {
   start(): void;
   /** Gives the turn again after a technical error. */
   retry(): void;
+  /** Stops giving turns once the running one ends. Ignored on a finished game. */
+  pause(): void;
+  /** Undoes {@link Match.pause} and gives the next turn if none is running. */
+  resume(): void;
   /** Ends the game for `color` and aborts the running turn. */
   resign(color: Color): void;
   /** Cancels the running turn and drops the match. A cancelled match has no result. */
@@ -87,6 +93,7 @@ export function createMatch(
   let error: Error | undefined;
   let started = false;
   let disposed = false;
+  let paused = false;
 
   function emit(event: MatchEvent): void {
     // A copy, so a listener can subscribe or unsubscribe during the event.
@@ -184,7 +191,8 @@ export function createMatch(
       emit({ type: "update" });
     } else if (turn.handle.moved) {
       // The move stands even if the player failed afterwards.
-      runTurn();
+      if (paused) emit({ type: "update" });
+      else runTurn();
     } else {
       error = failure ?? new Error("The player ended its turn without moving");
       emit({ type: "update" });
@@ -203,11 +211,25 @@ export function createMatch(
     start() {
       if (started || disposed || game.snapshot().status === "finished") return;
       started = true;
-      runTurn();
+      if (!paused) runTurn();
     },
 
     retry() {
       if (!disposed && error && game.snapshot().status !== "finished") runTurn();
+    },
+
+    pause() {
+      if (disposed || paused || game.snapshot().status === "finished") return;
+      paused = true;
+      emit({ type: "update" });
+    },
+
+    resume() {
+      if (disposed || !paused) return;
+      paused = false;
+      // After an error, the turn is given again by `retry`.
+      if (started && !running && !error && game.snapshot().status !== "finished") runTurn();
+      else emit({ type: "update" });
     },
 
     resign(color) {
@@ -234,6 +256,7 @@ export function createMatch(
             thinking: running.color,
             ...(running.activity && { activity: running.activity }),
           }),
+        ...(paused && snapshot.status !== "finished" && { paused }),
         ...(error && { error }),
       };
     },

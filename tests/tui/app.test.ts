@@ -24,8 +24,7 @@ async function open(
   mountApp(setup.renderer, {
     title: "test",
     newSession: createSessionFactory({
-      provider,
-      model: "m",
+      models: { black: { provider, model: "m" } },
       maxIllegalAttempts: 3,
       ...(retryClock && { retryClock }),
     }),
@@ -45,11 +44,10 @@ describe("app", () => {
     mountApp(setup.renderer, {
       title: "test",
       newSession: createSessionFactory({
-        provider: createDemoProvider(),
-        model: "m",
+        models: { black: { provider: createDemoProvider(), model: "m" } },
         maxIllegalAttempts: 3,
         // A file where the folder should be.
-        record: { directory: import.meta.path, version: "0", connection: {} },
+        record: { directory: import.meta.path, version: "0" },
       }),
     });
     await send("e4");
@@ -206,6 +204,39 @@ describe("app", () => {
     await send("/resign");
     await shows("You lose by resignation");
   });
+});
+
+test("shows a game between two models and takes no moves", async () => {
+  setup = await createTestRenderer({ width: 90, height: 24 });
+  const move = { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e4"}' }] };
+  const wait = Promise.withResolvers<void>();
+  const white = createMockProvider([move, { text: "gl", toolCalls: [] }]);
+  mountApp(setup.renderer, {
+    title: "test",
+    newSession: createSessionFactory({
+      models: {
+        white: { provider: white, model: "a" },
+        black: {
+          provider: {
+            complete: async () => {
+              await wait.promise;
+              return { toolCalls: [] };
+            },
+          },
+          model: "b",
+        },
+      },
+      maxIllegalAttempts: 1,
+    }),
+  });
+  await shows("White: “gl”");
+  await send("/pause");
+  await shows("(pausing after this turn)");
+  await send("e5");
+  await shows("You are watching");
+  wait.resolve();
+  const frame = await shows("White wins by illegal attempts");
+  expect(frame).toContain("Black: 1 rejected attempt");
 });
 
 test("prints the package name and version", async () => {
