@@ -2,6 +2,9 @@ import { dirname, join } from "node:path";
 import { createCliRenderer } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { version } from "../package.json";
+import { ACCOUNT_COMMANDS, type AccountCommand, runAccountCommand } from "./account.ts";
+import { openBrowser } from "./auth/browser.ts";
+import { AuthError, createChatGpt, CredentialStore } from "./auth/index.ts";
 import {
   ConfigError,
   defaultConfigPath,
@@ -19,7 +22,15 @@ import { mountApp, type AppOptions } from "./tui/app.ts";
 /** Next to the configuration file. */
 const GAMES = join(dirname(defaultConfigPath()), "games");
 
+/** Next to the configuration file too. */
+const CREDENTIALS = join(dirname(defaultConfigPath()), "auth.json");
+
 const USAGE = `Usage: ach [--mock | --white <player> --black <player>]
+       ach login | logout | models chatgpt
+
+  login      sign in with ChatGPT in the browser, to use your plan
+  logout     end that session
+  models     list the models of your account
 
   --white    a player of the configuration; with --black, watch two models play
   --black    the other one
@@ -29,7 +40,8 @@ const USAGE = `Usage: ach [--mock | --white <player> --black <player>]
   --help     show this help
 
 Settings are read from ${defaultConfigPath()}
-Games are saved in ${GAMES}`;
+Games are saved in ${GAMES}
+The ChatGPT sign-in is kept in ${CREDENTIALS}`;
 
 /** The self-test does not save its game. */
 function mockOptions({ save }: { save: boolean }): AppOptions {
@@ -93,6 +105,11 @@ async function check(): Promise<void> {
 
 /** The command line. Returns what is wrong with it as a string. */
 function readArguments(args: string[]) {
+  const command = ACCOUNT_COMMANDS.find((known) => known === args[0]);
+  if (command) {
+    if (args.length !== 2 || args[1] !== "chatgpt") return `Usage: ach ${command} chatgpt`;
+    return { flags: new Set<string>(), command };
+  }
   const flags = new Set<string>();
   const players: Partial<Record<Color, string>> = {};
   for (let index = 0; index < args.length; index++) {
@@ -118,6 +135,11 @@ async function main(args: string[]): Promise<number> {
     return 2;
   }
   const { flags, players } = read;
+  const command: AccountCommand | undefined = "command" in read ? read.command : undefined;
+  if (command) {
+    const account = createChatGpt({ store: new CredentialStore(CREDENTIALS) });
+    return runAccountCommand(command, account, { print: console.log, open: openBrowser });
+  }
   if (flags.has("--help")) console.log(USAGE);
   else if (flags.has("--version")) console.log(`agentic-chess-harness ${version}`);
   else if (flags.has("--check")) await check();
@@ -143,7 +165,7 @@ async function main(args: string[]): Promise<number> {
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
-  if (!(error instanceof ConfigError)) throw error;
+  if (!(error instanceof ConfigError || error instanceof AuthError)) throw error;
   console.error(error.message);
   process.exitCode = 1;
 }
