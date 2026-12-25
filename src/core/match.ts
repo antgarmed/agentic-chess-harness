@@ -10,7 +10,10 @@ export interface MatchSnapshot {
   readonly thinking?: Color;
   /** The last thing that player reported in this turn, if it did. */
   readonly activity?: Activity;
-  /** No new turn will be given until {@link Match.resume}. The running one goes on. */
+  /**
+   * The match gives no further turn by itself until {@link Match.resume}. The running one goes on,
+   * and {@link Match.retry} still gives a failed one again.
+   */
   readonly paused?: true;
   /** Technical error that paused the match. `retry` resumes it. */
   readonly error?: Error;
@@ -46,7 +49,7 @@ export type MatchEvent =
 export interface Match {
   /** Gives the first turn. Only the first call has an effect. */
   start(): void;
-  /** Gives the turn again after a technical error. */
+  /** Gives the turn again after a technical error, even while paused, which the match stays. */
   retry(): void;
   /** Stops giving turns once the running one ends. Ignored on a finished game. */
   pause(): void;

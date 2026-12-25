@@ -98,6 +98,23 @@ describe("errors", () => {
     expect(match.snapshot().error).toBeUndefined();
   });
 
+  test("retries the pending turn of a paused match and stays paused", async () => {
+    const { match, white, black } = setup();
+    white.last().fail(new Error("network"));
+    await flush();
+    match.pause();
+
+    match.retry();
+    expect(white.turns).toHaveLength(2);
+    expect(match.snapshot()).toMatchObject({ thinking: "white", paused: true });
+
+    white.last().turn.play("e4");
+    white.last().end();
+    await flush();
+    expect(black.turns).toHaveLength(0);
+    expect(match.snapshot().paused).toBe(true);
+  });
+
   test("keeps the move when the player fails after it, and reports the error", async () => {
     const { match, white, black, events } = setup();
     white.last().turn.play("e4");
