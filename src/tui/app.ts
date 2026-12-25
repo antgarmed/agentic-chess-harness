@@ -55,6 +55,8 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   const titled = (title: string) =>
     new BoxRenderable(ctx, {
       title,
+      // Without it, the title takes the colour of the border, too dim to read.
+      titleColor: ACCENT,
       borderStyle: "rounded",
       borderColor: BORDER,
       paddingLeft: 1,
