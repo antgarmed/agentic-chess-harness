@@ -394,3 +394,34 @@ test.each([
   const frame = await shows("No result");
   expect(frame.match(new RegExp(`reasoning +${reasoning ?? "–"}`, "g"))).toHaveLength(2);
 });
+
+test("shows nobody thinking once a game between two models has paused", async () => {
+  setup = await createTestRenderer({ width: 90, height: 24 });
+  const wait = Promise.withResolvers<void>();
+  const move = { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e4"}' }] };
+  mountApp(setup.renderer, {
+    title: "test",
+    newSession: createSessionFactory({
+      models: {
+        white: {
+          provider: {
+            complete: async () => {
+              await wait.promise;
+              return move;
+            },
+          },
+          model: "a",
+        },
+        black: { provider: createDemoProvider(), model: "b" },
+      },
+      maxIllegalAttempts: 1,
+    }),
+  });
+  await shows("● thinking");
+  await send("/pause");
+  await shows("(pausing after this turn)");
+  wait.resolve();
+  const frame = await shows("Type /resume");
+  expect(frame).not.toContain("thinking");
+  expect(frame.match(/‖ paused/g)).toHaveLength(2);
+});
