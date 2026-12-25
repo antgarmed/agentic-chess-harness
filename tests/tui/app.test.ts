@@ -68,6 +68,49 @@ describe("app", () => {
     await setup.waitForFrame((next) => !next.includes("1... "));
   });
 
+  test("copies the game as PGN and the position as FEN, also once it is over", async () => {
+    const copied: string[] = [];
+    setup = await createTestRenderer({ width: 90, height: 24 });
+    mountApp(setup.renderer, {
+      title: "test",
+      newSession: createSessionFactory({
+        models: { black: { provider: createDemoProvider(), model: "m" } },
+        maxIllegalAttempts: 3,
+      }),
+      copy: (text) => {
+        copied.push(text);
+        return Promise.resolve("copied");
+      },
+    });
+    await send("e4");
+    await shows("I am the offline mock");
+    await send("/copy fen");
+    await shows("FEN copied to the clipboard.");
+    expect(copied[0]).toMatch(/^[1-8a-zA-Z/]+ w KQkq /);
+
+    await send("/resign");
+    await shows("You lose by resignation");
+    await send("/copy pgn");
+    const frame = await shows("PGN copied to the clipboard.");
+    expect(frame).toContain("You lose by resignation");
+    expect(copied[1]).toContain('[BlackModel "m"]');
+    expect(copied[1]).toContain("{White resigns} 0-1");
+  });
+
+  test("says when the clipboard cannot be written", async () => {
+    setup = await createTestRenderer({ width: 90, height: 24 });
+    mountApp(setup.renderer, {
+      title: "test",
+      newSession: createSessionFactory({
+        models: { black: { provider: createDemoProvider(), model: "m" } },
+        maxIllegalAttempts: 3,
+      }),
+      copy: () => Promise.reject(new Error("no clipboard")),
+    });
+    await send("/copy fen");
+    await shows("Could not copy the FEN to the clipboard.");
+  });
+
   test("explains a refused move and an unknown command", async () => {
     await open(createDemoProvider());
     await send("e5");

@@ -13,7 +13,7 @@ function open(provider: ModelProvider, now?: () => number) {
   const view = createGameView(session, now);
   session.match.subscribe((event) => view.handle(event));
   session.match.start();
-  const actions = { newGame: () => {}, quit: () => {} };
+  const actions = { newGame: () => {}, quit: () => {}, copy: () => {} };
   return { session, view, send: (text: string) => view.submit(text, actions) };
 }
 
@@ -31,7 +31,9 @@ describe("game view", () => {
 
   test("names only the commands of the game", () => {
     const { session, view, send } = open(createMockProvider([]));
-    expect(view.help).toBe("Type a move (e4, Nf3, O-O). Commands: /new /resign /retry /quit");
+    expect(view.help).toBe(
+      "Type a move (e4, Nf3, O-O). Commands: /new /resign /retry /copy pgn /copy fen /quit",
+    );
     send("/pause");
     expect(view.status()).toBe(`Unknown command: /pause. ${view.help}`);
     session.match.dispose();
