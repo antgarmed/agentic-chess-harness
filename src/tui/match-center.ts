@@ -50,7 +50,7 @@ function state(side: Side, { over, winner, paused }: Figures): Line {
   return paused ? [{ text: "‖ paused", tone: "white" }] : [{ text: "○ waiting", tone: "dim" }];
 }
 
-function card(side: Side, figures: Figures, width: number): Line[] {
+function card(side: Side, figures: Figures, width: number, spaced: boolean): Line[] {
   const last = figures.moves.length - 1;
   // White moves first, so its moves are the even ones.
   const own = side.color === "white" ? last - (last % 2) : last - ((last + 1) % 2);
@@ -61,11 +61,14 @@ function card(side: Side, figures: Figures, width: number): Line[] {
   return [
     [{ text: clip(side.name, width), bold: true }],
     state(side, figures),
-    [],
+    // The letter board leaves no row to spare.
+    ...(spaced ? [[]] : []),
     row("Last move", figures.moves[own]),
     row("Rejected", side.model?.rejected),
     row("Tokens in", side.model?.inputTokens),
     row("Tokens out", side.model?.outputTokens),
+    // A part of the line above, not a figure to add to it.
+    row("  reasoning", side.model?.reasoningTokens),
   ];
 }
 
@@ -126,7 +129,7 @@ export function createMatchCenter(ctx: RenderContext, colors: MatchCenterColors)
       for (const color of ["white", "black"] as const) {
         cards[color].width = cardWidth;
         cards[color].height = size.height;
-        texts[color].content = paint(card(figures[color], figures, cardWidth - 4));
+        texts[color].content = paint(card(figures[color], figures, cardWidth - 4, drawn));
       }
       // What the board leaves: the border, the moves, a rule and then the latest remarks.
       const space = Math.max(3, height - size.height);

@@ -65,21 +65,31 @@ export function sideLine({ name, color, active }: Side): Line {
   ];
 }
 
-/** The figures under the board, `width` characters wide. */
-export function figureLines({ move, white, black }: Figures, width: number): Line[] {
+/**
+ * The figures under the board, `width` characters wide.
+ *
+ * @param numbered Whether to say the move number, which a short screen leaves out.
+ */
+export function figureLines(
+  { move, white, black }: Figures,
+  width: number,
+  numbered = true,
+): Line[] {
   const row = (label: string, value: string | number | undefined): Line => [
     { text: label, tone: "dim" },
     { text: String(value ?? "–").padStart(width - label.length) },
   ];
   const models = [white, black].filter((side) => side.model);
   return [
-    row("Move", move),
+    ...(numbered ? [row("Move", move)] : []),
     ...models.flatMap(({ name, color, model }) => [
       // With one model, the panel has already named it.
       ...(models.length > 1 ? [[{ text: name.slice(0, width), tone: color }]] : []),
       row("Rejected", model?.rejected),
       row("Tokens in", model?.inputTokens),
       row("Tokens out", model?.outputTokens),
+      // A part of the line above, not a figure to add to it.
+      row("  reasoning", model?.reasoningTokens),
     ]),
   ];
 }

@@ -68,7 +68,12 @@ export interface ModelResponse {
    */
   providerData?: unknown;
   /** Tokens spent, when the provider reports them. */
-  usage?: { inputTokens: number; outputTokens: number };
+  usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    /** The part of `outputTokens` spent reasoning. Absent when the provider does not say. */
+    reasoningTokens?: number;
+  };
 }
 
 /** A connection to a model. */

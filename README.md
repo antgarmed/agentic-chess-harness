@@ -40,7 +40,7 @@ Two models are watched, from 80x24 on, in a match center with a card for each si
 what they say, and Ctrl+T changes to the transcript too. From 106x38 on its pieces are drawn.
 
 When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
-the server reports them.
+the server reports them. The reasoning tokens are shown apart, as a part of the output ones.
 
 ## Two models
 

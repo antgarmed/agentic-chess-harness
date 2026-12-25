@@ -361,3 +361,36 @@ test.each([
   expect(frame).toContain(present);
   expect(frame).not.toContain(absent);
 });
+
+test.each([
+  [72, 24, 7],
+  [79, 30, 7],
+  [80, 24, 7],
+  [80, 24, undefined],
+])("shows the reasoning tokens of both sides at %ix%i (%p)", async (width, height, reasoning) => {
+  setup = await createTestRenderer({ width, height });
+  const usage = {
+    inputTokens: 3,
+    outputTokens: 9,
+    ...(reasoning !== undefined && { reasoningTokens: reasoning }),
+  };
+  const model = (name: string, move: string) => ({
+    provider: createMockProvider([
+      {
+        toolCalls: [{ id: "1", name: "play_move", arguments: JSON.stringify({ move }) }],
+        usage,
+      },
+    ]),
+    model: name,
+  });
+  mountApp(setup.renderer, {
+    title: "test",
+    newSession: createSessionFactory({
+      models: { white: model("qwen", "e4"), black: model("gemma", "e5") },
+      maxIllegalAttempts: 1,
+      maxMoves: 1,
+    }),
+  });
+  const frame = await shows("No result");
+  expect(frame.match(new RegExp(`reasoning +${reasoning ?? "–"}`, "g"))).toHaveLength(2);
+});
