@@ -111,6 +111,14 @@ describe("app", () => {
     await shows("Could not copy the FEN to the clipboard.");
   });
 
+  test("leaves room between each command of the menu and its description", async () => {
+    await open(createDemoProvider());
+    await setup.mockInput.typeText("/");
+    const frame = await shows("Leave ACH");
+    expect(frame).toMatch(/\/copy pgn {2}Copy the game/);
+    expect(frame).toMatch(/\/new {7}Start another game/);
+  });
+
   test("explains a refused move and an unknown command", async () => {
     await open(createDemoProvider());
     await send("e5");
