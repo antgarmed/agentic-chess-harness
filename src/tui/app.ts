@@ -170,7 +170,7 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     says.content = warning === undefined ? (comment?.text ?? "") : `! ${warning}`;
     tally.content = paint(figureLines(figured, renderer.width - BIG_BOARD.width - 2));
     // The moves take the rows that the rest of the column leaves.
-    const taken = COMMENT_LINES + 2 + 4 + view.statusHeight() + view.commands(input.value).length;
+    const taken = COMMENT_LINES + 2 + 5 + view.statusHeight() + view.commands(input.value).length;
     const rows = Math.max(1, renderer.height - 1 - taken - 3 - 1 - 2);
     movesBox.height = rows + 2;
     moves.content = paint(moveRows(figured.moves, rows));
@@ -184,7 +184,10 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     board.content = boardText(session.match.snapshot().game.fen, figured.lastMove);
     top.content = paint([sideLine(figured.black)]);
     bottom.content = paint([sideLine(figured.white)]);
-    figures.content = paint(figureLines(figured, 27));
+    // Two models take all the rows of the smallest terminal that shows this panel.
+    const numbered = session.human !== undefined || renderer.height > FULL_HEIGHT;
+    figures.marginTop = numbered ? 1 : 0;
+    figures.content = paint(figureLines(figured, 27, numbered));
   }
 
   function drawMenu(full: boolean): void {

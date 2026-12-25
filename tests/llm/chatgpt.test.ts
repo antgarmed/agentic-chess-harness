@@ -100,6 +100,22 @@ describe("ChatGPT provider", () => {
     }
   });
 
+  test("tells the reasoning tokens of the Responses API apart", async () => {
+    const usage = {
+      input_tokens: 3,
+      output_tokens: 9,
+      output_tokens_details: { reasoning_tokens: 7 },
+    };
+    const { complete } = provider(() =>
+      events([
+        { type: "response.created", response: { id: "r", created_at: 0, model: "gpt-6-luna" } },
+        { type: "response.completed", response: { usage } },
+      ]),
+    );
+
+    expect((await complete()).usage?.reasoningTokens).toBe(7);
+  });
+
   test("reads a tool call and sends it back with its sealed reasoning", async () => {
     const { sent, complete } = provider(answer);
 

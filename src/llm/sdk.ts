@@ -162,6 +162,7 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
       let finishReason: string | undefined;
       let input: number | undefined;
       let output: number | undefined;
+      let reasoning: number | undefined;
       let started = false;
       const content = () => {
         restartTimer();
@@ -228,6 +229,7 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
               finishReason = part.finishReason.unified;
               input = part.usage.inputTokens.total;
               output = part.usage.outputTokens.total;
+              reasoning = reportedReasoning(part.usage.raw);
               break;
             case "error":
               throw part.error;
@@ -267,11 +269,36 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
         ),
         providerData: parts,
         ...(input !== undefined &&
-          output !== undefined && { usage: { inputTokens: input, outputTokens: output } }),
+          output !== undefined && {
+            usage: {
+              inputTokens: input,
+              outputTokens: output,
+              ...(reasoning !== undefined && { reasoningTokens: reasoning }),
+            },
+          }),
       };
       return response;
     },
   };
+}
+
+/**
+ * The reasoning tokens of a usage as the server sent it, under any of the three APIs. The count
+ * the SDK works out is 0 when the server does not report one, so it cannot be used.
+ */
+function reportedReasoning(raw: unknown): number | undefined {
+  const usage = raw as
+    | {
+        completion_tokens_details?: { reasoning_tokens?: unknown };
+        output_tokens_details?: { reasoning_tokens?: unknown };
+        thoughtsTokenCount?: unknown;
+      }
+    | undefined;
+  const count =
+    usage?.completion_tokens_details?.reasoning_tokens ??
+    usage?.output_tokens_details?.reasoning_tokens ??
+    usage?.thoughtsTokenCount;
+  return typeof count === "number" ? count : undefined;
 }
 
 /**

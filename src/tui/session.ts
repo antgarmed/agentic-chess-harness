@@ -7,6 +7,8 @@ export interface TokenUsage {
   inputTokens: number;
   /** Tokens received. */
   outputTokens: number;
+  /** The part of those spent reasoning, as far as the provider reports it. */
+  reasoningTokens?: number;
 }
 
 /**

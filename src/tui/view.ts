@@ -8,7 +8,7 @@ import {
   type CommandContext,
 } from "./commands.ts";
 import { attemptText, refusal, resultText, SIDE } from "./format.ts";
-import type { Session } from "./session.ts";
+import type { Session, TokenUsage } from "./session.ts";
 import type { Line } from "./text.ts";
 import { createTranscript } from "./transcript.ts";
 
@@ -23,7 +23,7 @@ export interface Side {
   /** Whether it is its turn or its player is still at work. */
   active: boolean;
   /** What its model has cost so far. Absent for the user. */
-  model?: { rejected: number; inputTokens?: number; outputTokens?: number };
+  model?: { rejected: number } & Partial<TokenUsage>;
 }
 
 /** Something a model said, or an attempt of its that was refused. */
@@ -125,7 +125,11 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     const watching = !session.human;
     const figures = (color: Color) => {
       const usage = session.usage(color);
-      const tokens = usage ? `, ${usage.inputTokens} tokens in, ${usage.outputTokens} out` : "";
+      const reasoning = usage?.reasoningTokens;
+      const part = reasoning === undefined ? "" : ` (${reasoning} of them reasoning)`;
+      const tokens = usage
+        ? `, ${usage.inputTokens} tokens in, ${usage.outputTokens} out${part}`
+        : "";
       const count = rejections[color];
       return `${count} rejected ${count === 1 ? "attempt" : "attempts"}${tokens}`;
     };

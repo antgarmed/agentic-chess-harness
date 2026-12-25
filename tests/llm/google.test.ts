@@ -103,6 +103,17 @@ describe("google", () => {
     expect(response.usage).toEqual({ inputTokens: 3, outputTokens: 2 });
   });
 
+  test("counts the thoughts as output tokens and tells them apart", async () => {
+    const usageMetadata = { ...moved.usageMetadata, thoughtsTokenCount: 5 };
+    const { made } = provider({ ...moved, usageMetadata });
+
+    expect((await made.complete(request, signal)).usage).toEqual({
+      inputTokens: 3,
+      outputTokens: 7,
+      reasoningTokens: 5,
+    });
+  });
+
   test("asks only models that think for their thoughts", async () => {
     const { made, sent } = provider(moved);
     for (const model of ["gemma-4-31b-it", "gemma-3-27b-it"]) {
