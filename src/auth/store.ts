@@ -93,13 +93,8 @@ export class CredentialStore {
         const busy = codeOf(error) === "EEXIST" || codeOf(error) === "EPERM";
         if (!busy) throw new AuthError(`Cannot create ${lock}`);
       }
-      // Left behind by a process that was killed.
-      const age = await stat(lock).then(
-        (found) => Date.now() - found.mtimeMs,
-        () => 0,
-      );
-      if (age > LOCK_STALE_MS) await rm(lock, { force: true });
-      else await new Promise((resolve) => setTimeout(resolve, 100));
+      if (await abandoned(lock)) await removeAbandoned(lock);
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
     try {
       return await work();
@@ -110,6 +105,35 @@ export class CredentialStore {
 
   private async directory(): Promise<void> {
     await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
+  }
+}
+
+/** Whether a process left `path` behind, having been killed. A missing file was not. */
+async function abandoned(path: string): Promise<boolean> {
+  return stat(path).then(
+    (found) => Date.now() - found.mtimeMs > LOCK_STALE_MS,
+    () => false,
+  );
+}
+
+/**
+ * Removes an abandoned lock, one process at a time. Otherwise a second waiter could remove the lock
+ * that the first one created right after removing the abandoned one.
+ */
+async function removeAbandoned(lock: string): Promise<void> {
+  const removal = `${lock}.removal`;
+  try {
+    await (await open(removal, "wx")).close();
+  } catch {
+    // Another process is removing it, or was killed while doing so.
+    if (await abandoned(removal)) await rm(removal, { force: true });
+    return;
+  }
+  try {
+    // Looks again: the lock may have been replaced since the caller saw it.
+    if (await abandoned(lock)) await rm(lock, { force: true });
+  } finally {
+    await rm(removal, { force: true });
   }
 }
 
