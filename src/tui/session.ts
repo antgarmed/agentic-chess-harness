@@ -18,6 +18,8 @@ export interface Session {
   match: Match;
   /** The white player of the match. Absent when two models play. */
   human?: HumanPlayer;
+  /** How the model of each side is called: its player name, or else the model. */
+  names: Partial<Record<Color, string>>;
   /** Tokens spent so far by a side, or `undefined` if none were reported. */
   usage(color: Color): TokenUsage | undefined;
   /**

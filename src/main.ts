@@ -112,7 +112,7 @@ async function check(): Promise<void> {
   mountApp(setup.renderer, mockOptions({ save: false }));
   await setup.mockInput.typeText("e4");
   setup.mockInput.pressEnter();
-  await setup.waitForFrame((frame) => frame.includes("Black plays"));
+  await setup.waitForFrame((frame) => frame.includes("1... "));
   await setup.dispose();
   console.log("ok");
 }

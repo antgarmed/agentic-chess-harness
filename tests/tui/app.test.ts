@@ -60,11 +60,12 @@ describe("app", () => {
     await shows("Your move");
     await send("e4");
     const frame = await shows("I am the offline mock");
-    expect(frame).toContain("1. White plays e4");
-    expect(frame).toContain("1... Black plays");
+    expect(frame).toContain("You  1. e4");
+    expect(frame).toContain("m  1... ");
+    expect(frame).toContain("play_move(");
 
     await send("/new");
-    await setup.waitForFrame((next) => !next.includes("plays"));
+    await setup.waitForFrame((next) => !next.includes("1... "));
   });
 
   test("explains a refused move and an unknown command", async () => {
@@ -73,6 +74,27 @@ describe("app", () => {
     await shows("Not a legal move: e5");
     await send("/draw");
     await shows("Unknown command: /draw");
+  });
+
+  test("offers the commands of the game while one is typed", async () => {
+    await open(createDemoProvider());
+    await setup.mockInput.typeText("/");
+    const frame = await shows("Give up this one");
+    expect(frame).toContain("/new");
+    expect(frame).not.toContain("/pause");
+
+    // Down to /resign, and Enter runs it.
+    setup.mockInput.pressArrow("down");
+    setup.mockInput.pressEnter();
+    await shows("You lose by resignation");
+  });
+
+  test("keeps the board and the input in a small terminal", async () => {
+    await open(createDemoProvider(), 40, 13);
+    await send("e4");
+    const frame = await shows("Your move");
+    expect(frame).toContain("a  b  c  d  e  f  g  h");
+    expect(frame).not.toContain("Tokens in");
   });
 
   test("does not let an early move swallow the next command", async () => {
@@ -135,7 +157,7 @@ describe("app", () => {
     expect(frame).toContain("8  r  n  b");
     expect(frame).toContain("Commands:");
     await send("/retry");
-    await shows("Black plays e5");
+    await shows("play_move(e5) ✓");
   });
 
   test("says that it is retrying and then plays", async () => {
@@ -153,7 +175,7 @@ describe("app", () => {
     await send("e4");
     expect(await shows("Retrying in")).toContain("HTTP 503: high demand");
     wait.resolve();
-    await shows("Black plays e5");
+    await shows("play_move(e5) ✓");
   });
 
   test("asks for a bigger terminal and recovers", async () => {
@@ -177,8 +199,8 @@ describe("app", () => {
       120,
     );
     await send("e4");
-    const frame = await shows("Black plays e5");
-    expect(frame).toContain('✗ Black: "Ke2", illegal move, 2 attempts left');
+    const frame = await shows("play_move(e5) ✓");
+    expect(frame).toContain("play_move(Ke2) ✗ illegal move, 2 attempts left");
     expect(frame).toContain("no readable move, 1 attempt left");
   });
 
@@ -208,11 +230,9 @@ describe("app", () => {
       ]),
     );
     await send("e4");
-    await shows("Your move.”");
-
-    const frame = setup.captureCharFrame();
-    expect(frame).toContain("“A classic.");
-    expect(frame.match(/“/g)).toHaveLength(1);
+    const frame = await shows("✓");
+    // The comment comes with the call, right under the name, with its own line break.
+    expect(frame).toMatch(/● m {2}1\.\.\. e5\s.*\n.*A classic\..*\n.*Your move\./);
   });
 
   test("shows a technical error and resigns", async () => {
@@ -247,7 +267,7 @@ test("shows a game between two models and takes no moves", async () => {
       maxIllegalAttempts: 1,
     }),
   });
-  await shows("White: “gl”");
+  await shows("gl");
   await send("/pause");
   await shows("(pausing after this turn)");
   await send("e5");

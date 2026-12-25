@@ -10,21 +10,45 @@ export interface CommandContext {
   quit: () => void;
 }
 
-interface Command {
+/** A command that can be typed during a game. */
+export interface Command {
+  /** What is typed, slash included. */
   name: string;
+  /** What it does, for the menu. */
+  description: string;
   /** The only kind of game it is for: against a model, or between two. Both when absent. */
   only?: "human" | "models";
+  /** Does it. */
   run(context: CommandContext): void;
 }
 
 /** In the order the help names them. */
 const COMMANDS: readonly Command[] = [
-  { name: "/pause", only: "models", run: ({ session }) => session.match.pause() },
-  { name: "/resume", only: "models", run: ({ session }) => session.match.resume() },
-  { name: "/new", run: ({ newGame }) => newGame() },
-  { name: "/resign", only: "human", run: ({ session }) => session.match.resign("white") },
-  { name: "/retry", run: ({ session }) => session.match.retry() },
-  { name: "/quit", run: ({ quit }) => quit() },
+  {
+    name: "/pause",
+    description: "Stop after this turn",
+    only: "models",
+    run: ({ session }) => session.match.pause(),
+  },
+  {
+    name: "/resume",
+    description: "Go on playing",
+    only: "models",
+    run: ({ session }) => session.match.resume(),
+  },
+  { name: "/new", description: "Start another game", run: ({ newGame }) => newGame() },
+  {
+    name: "/resign",
+    description: "Give up this one",
+    only: "human",
+    run: ({ session }) => session.match.resign("white"),
+  },
+  {
+    name: "/retry",
+    description: "Ask the model again",
+    run: ({ session }) => session.match.retry(),
+  },
+  { name: "/quit", description: "Leave ACH", run: ({ quit }) => quit() },
 ];
 
 function commandsFor(session: Session): readonly Command[] {
@@ -43,4 +67,11 @@ export function helpText(session: Session): string {
 /** The command called `name`, if this game takes it. */
 export function findCommand(session: Session, name: string): Command | undefined {
   return commandsFor(session).find((command) => command.name === name);
+}
+
+/** The commands of this game that start with what was typed, or none if it is not a command. */
+export function matchingCommands(session: Session, typed: string): readonly Command[] {
+  return typed.startsWith("/")
+    ? commandsFor(session).filter((command) => command.name.startsWith(typed))
+    : [];
 }
