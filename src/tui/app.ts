@@ -148,8 +148,10 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
       // What was said about the previous position no longer applies.
       notice = undefined;
     } else if (event.type === "comment") {
+      // Some models pad what they say with line breaks. The game file keeps it as it was sent.
+      const text = event.text.trim();
       const speaker = session.human ? "" : `${SIDE[event.color]}: `;
-      lines.push(`   ${speaker}“${event.text}”`);
+      if (text) lines.push(`   ${speaker}“${text}”`);
     } else if (event.type === "rejected" && (event.color === "black" || !session.human)) {
       rejections[event.color] += 1;
       attemptsLeft = event.rejection.attemptsLeft;

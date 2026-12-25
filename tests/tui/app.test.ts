@@ -197,6 +197,24 @@ describe("app", () => {
     expect(frame).toContain("Model: 3 rejected attempts, 30 tokens in, 3 out");
   });
 
+  test("drops the line breaks around a comment and keeps those inside it", async () => {
+    await open(
+      createMockProvider([
+        {
+          text: "\n\nA classic.\nYour move.\n\n",
+          toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e5"}' }],
+        },
+        { text: "\n\n", toolCalls: [] },
+      ]),
+    );
+    await send("e4");
+    await shows("Your move.”");
+
+    const frame = setup.captureCharFrame();
+    expect(frame).toContain("“A classic.");
+    expect(frame.match(/“/g)).toHaveLength(1);
+  });
+
   test("shows a technical error and resigns", async () => {
     await open(createMockProvider([new ProviderError("auth", "Cannot reach the server")]));
     await send("e4");
