@@ -4,6 +4,7 @@ import {
   ProviderError,
   type Message,
   type ModelRequest,
+  type ReasoningRetention,
 } from "../../src/llm/index.ts";
 import { events } from "./sse.ts";
 
@@ -47,11 +48,13 @@ const answer = () =>
 function provider(
   respond: () => Response,
   accessToken: () => Promise<string> = () => Promise.resolve("tok-1"),
+  preserveReasoning?: ReasoningRetention,
 ) {
   const sent: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   const made = createChatGptProvider({
     accessToken,
     timeoutMs: 200,
+    ...(preserveReasoning !== undefined && { preserveReasoning }),
     fetch: (url, init) => {
       sent.push({
         url,
@@ -61,8 +64,11 @@ function provider(
       return Promise.resolve(respond());
     },
   });
-  const complete = (messages: readonly Message[] = request.messages) =>
-    made.complete({ ...request, messages }, new AbortController().signal);
+  const complete = (messages: readonly Message[] = request.messages, turnStart?: number) =>
+    made.complete(
+      { ...request, messages, ...(turnStart !== undefined && { turnStart }) },
+      new AbortController().signal,
+    );
   return { sent, complete };
 }
 
@@ -138,6 +144,35 @@ describe("ChatGPT provider", () => {
       { type: "function_call_output", call_id: "call_1", output: "illegal" },
     ]);
   });
+
+  test.each([
+    ["game", "all_turns", true],
+    ["turn", undefined, false],
+    ["off", undefined, false],
+  ] as const)(
+    'with preserve_reasoning "%s", treats the reasoning of earlier turns',
+    async (retention, context, sentBack) => {
+      const { sent, complete } = provider(answer, undefined, retention);
+
+      const first = await complete();
+      await complete(
+        [
+          ...request.messages,
+          { role: "assistant", toolCalls: first.toolCalls, providerData: first.providerData },
+          { role: "tool", toolCallId: "call_1", content: "accepted" },
+          { role: "user", content: "your turn again" },
+        ],
+        4,
+      );
+
+      const { input, reasoning } = sent[1]!.body as {
+        input: { type?: string }[];
+        reasoning: { context?: string };
+      };
+      expect(reasoning.context).toBe(context);
+      expect(input.some((item) => item.type === "reasoning")).toBe(sentBack);
+    },
+  );
 
   const limit = { code: "subscription_sharing_usage_limit_exceeded", message: "limit" };
 

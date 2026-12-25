@@ -36,6 +36,13 @@ describe("parse", () => {
     });
   });
 
+  test("lets [defaults] set the retention over the provider", () => {
+    const text = base.replace('model = "m"', 'model = "m"\npreserve_reasoning = "game"');
+    expect(parseConfig(`${text}preserve_reasoning = "off"`).provider.preserveReasoning).toBe(
+      "game",
+    );
+  });
+
   test("reads the optional settings", () => {
     const config = parseConfig(
       `${base}api_key_env = "KEY"\ntimeout_seconds = 5\n[game.rules]\nmax_illegal_move_attempts_per_turn = 1`,
@@ -169,6 +176,22 @@ model = "big"
   test("still needs [defaults] to play against a model", () => {
     expect(() => parseConfig(text.replace(/\[defaults\][^[]*/, ""))).toThrow(
       "Missing table [defaults], the model you play against",
+    );
+  });
+
+  test("can each set how long their reasoning is kept, over the provider", () => {
+    const own = text
+      .replace("[providers.local]", '[providers.local]\npreserve_reasoning = "off"')
+      .replace('model = "small"', 'model = "small"\npreserve_reasoning = "game"');
+    const { match } = parseConfig(own, { white: "a", black: "b" });
+    expect(match.white.provider.preserveReasoning).toBe("game");
+    expect(match.black.provider.preserveReasoning).toBe("off");
+  });
+
+  test("refuses an unknown retention in a player", () => {
+    const own = text.replace('model = "small"', 'model = "small"\npreserve_reasoning = "no"');
+    expect(() => parseConfig(own, { white: "a", black: "b" })).toThrow(
+      '[players.a] "preserve_reasoning"',
     );
   });
 
