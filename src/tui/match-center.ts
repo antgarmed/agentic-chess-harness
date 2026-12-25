@@ -41,13 +41,13 @@ function clip(text: string, width: number): string {
 
 function state(side: Side, { over, winner, paused }: Figures): Line {
   if (over) {
-    if (!winner) return [{ text: "no winner", tone: "dim" }];
+    if (!winner) return [{ text: "No winner", tone: "dim" }];
     return winner === side.color
-      ? [{ text: "★ wins", tone: "good", bold: true }]
-      : [{ text: "lost", tone: "dim" }];
+      ? [{ text: "★ Wins", tone: "good", bold: true }]
+      : [{ text: "Lost", tone: "dim" }];
   }
-  if (side.active) return [{ text: "● thinking", tone: "busy", bold: true }];
-  return paused ? [{ text: "‖ paused", tone: "white" }] : [{ text: "○ waiting", tone: "dim" }];
+  if (side.active) return [{ text: "● Thinking", tone: "busy", bold: true }];
+  return paused ? [{ text: "‖ Paused", tone: "white" }] : [{ text: "○ Waiting", tone: "dim" }];
 }
 
 function card(side: Side, figures: Figures, width: number, spaced: boolean): Line[] {
@@ -68,7 +68,7 @@ function card(side: Side, figures: Figures, width: number, spaced: boolean): Lin
     row("Tokens in", side.model?.inputTokens),
     row("Tokens out", side.model?.outputTokens),
     // A part of the line above, not a figure to add to it.
-    row("  reasoning", side.model?.reasoningTokens),
+    row("  Reasoning", side.model?.reasoningTokens),
   ];
 }
 
@@ -136,11 +136,18 @@ export function createMatchCenter(ctx: RenderContext, colors: MatchCenterColors)
       game.height = space;
       const inner = width - 4;
       const room = Math.max(0, space - 4);
+      // The names take the column of the longest, up to a limit.
+      const { white, black } = figures;
+      const column = Math.min(14, Math.max(white.name.length, black.name.length)) + 2;
       const remarks = figures.remarks
         .slice(figures.remarks.length - room)
         .map(({ name, color, text, refused }): Line => [
-          { text: `${clip(name, 14).padEnd(15)}`, tone: refused ? "bad" : color, bold: true },
-          { text: clip(text, inner - 15) },
+          {
+            text: clip(name, column - 2).padEnd(column),
+            tone: refused ? "bad" : color,
+            bold: true,
+          },
+          { text: clip(text, inner - column) },
         ]);
       talk.content = paint([
         moveList(figures.moves, inner),

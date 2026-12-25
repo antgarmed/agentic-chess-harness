@@ -91,7 +91,7 @@ export function figureLines(
       row("Tokens in", model?.inputTokens),
       row("Tokens out", model?.outputTokens),
       // A part of the line above, not a figure to add to it.
-      row("  reasoning", model?.reasoningTokens),
+      row("  Reasoning", model?.reasoningTokens),
     ]),
   ];
 }

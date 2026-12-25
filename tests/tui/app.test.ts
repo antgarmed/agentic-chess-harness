@@ -355,7 +355,7 @@ test("shows a game between two models and takes no moves", async () => {
   await shows("You are watching");
   wait.resolve();
   const frame = await shows("White wins by illegal attempts");
-  expect(frame).toContain("★ wins");
+  expect(frame).toContain("★ Wins");
   expect(frame).toMatch(/Rejected +1 /);
 });
 
@@ -383,6 +383,8 @@ test("watches two models in the match center, with Ctrl+T for the transcript", a
     expect(center).toContain(text);
   }
   expect(center).not.toContain("play_move");
+  // The comments start right after the longest name.
+  expect(center).toContain("qwen   “");
 
   setup.mockInput.pressKey("t", { ctrl: true });
   await shows("play_move(");
@@ -460,7 +462,7 @@ test.each([
     }),
   });
   const frame = await shows("No result");
-  expect(frame.match(new RegExp(`reasoning +${reasoning ?? "–"}`, "g"))).toHaveLength(2);
+  expect(frame.match(new RegExp(`Reasoning +${reasoning ?? "–"}`, "g"))).toHaveLength(2);
 });
 
 test("shows nobody thinking once a game between two models has paused", async () => {
@@ -485,11 +487,12 @@ test("shows nobody thinking once a game between two models has paused", async ()
       maxIllegalAttempts: 1,
     }),
   });
-  await shows("● thinking");
+  const thinking = await shows("● Thinking");
+  expect(thinking).toContain("Waiting for a…");
   await send("/pause");
   await shows("(pausing after this turn)");
   wait.resolve();
   const frame = await shows("Type /resume");
-  expect(frame).not.toContain("thinking");
-  expect(frame.match(/‖ paused/g)).toHaveLength(2);
+  expect(frame).not.toContain("Thinking");
+  expect(frame.match(/‖ Paused/g)).toHaveLength(2);
 });

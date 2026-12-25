@@ -2,9 +2,8 @@ import { bg, bold, fg, StyledText, type TextChunk } from "@opentui/core";
 
 const SQUARES = { light: "#c99e6c", dark: "#8a5a3b" };
 /** The squares a move left and reached. */
-const MOVED = { light: "#e8d56a", dark: "#b9a23c" };
-/** Darker on the big board, where the white pieces cover much of the square. */
-const MOVED_BIG = { light: "#b5ad45", dark: "#8c8628" };
+// Dark enough for a white piece to stand out on them.
+const MOVED = { light: "#b5ad45", dark: "#8c8628" };
 
 /** The size of {@link bigBoardText}, rank and file names included. */
 export const BIG_BOARD = { width: 58, height: 25 };
@@ -60,7 +59,7 @@ export function bigBoardText(fen: string, lastMove = ""): StyledText {
     for (let line = 0; line < 3; line++) {
       plain(line === 1 ? `${8 - row} ` : "  ");
       for (const [column, piece] of squares.entries()) {
-        const colors = marked.includes(`${"abcdefgh"[column]}${8 - row}`) ? MOVED_BIG : SQUARES;
+        const colors = marked.includes(`${"abcdefgh"[column]}${8 - row}`) ? MOVED : SQUARES;
         const square = bg((row + column) % 2 === 0 ? colors.light : colors.dark);
         const color = fg(piece === piece.toUpperCase() ? "#ffffff" : "#000000");
         const sprite = SPRITES[piece.toLowerCase()];

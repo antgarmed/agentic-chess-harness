@@ -153,7 +153,8 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       return `Retrying in ${left} s…\n${retry.error.message.replace(/\s+/g, " ")}`;
     }
     if (model) {
-      const side = SIDE[model];
+      // Two models are told apart by their names, as on the rest of the screen.
+      const side = session.human ? SIDE[model] : name(model);
       if (game.turn !== model && session.human)
         return `${side} is finishing its turn, wait to move…`;
       // Attempts are counted per turn, so both figures belong to this one.
