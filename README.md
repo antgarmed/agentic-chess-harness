@@ -220,7 +220,8 @@ trivy fs --scanners vuln,secret --severity HIGH,CRITICAL --include-dev-deps --ex
 
 ## Contributing
 
-Code, documentation, commit messages and pull requests are written in English.
+Code, documentation, commit messages, issues and pull requests are written in English. How to write
+and label an issue is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Everything exported, and its public methods and properties, has a [TSDoc](https://tsdoc.org) comment.
 `bun lint` fails when one is missing on a declaration or method. It can't check properties, so

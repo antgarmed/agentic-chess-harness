@@ -56,6 +56,10 @@ need an API key. Add or update tests with every change in behaviour.
 
 Fix bugs test first: write a test that fails because of the bug, run it to see it fail, then fix it.
 
+## Issues
+
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for the structure, labels and milestone of an issue.
+
 ## Commits and pull requests
 
 If you credit an AI agent, use only a `Co-Authored-By` commit trailer.

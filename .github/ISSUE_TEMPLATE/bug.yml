@@ -1,0 +1,26 @@
+name: Bug
+description: Something does not work as it should
+labels: ["type:fix"]
+body:
+  - type: textarea
+    attributes:
+      label: What happens
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How to reproduce
+      description: Steps, configuration (without keys), operating system and `ach --version`.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Area
+      description: See CONTRIBUTING.md. Leave it empty if you don't know.
+      multiple: true
+      options: [core, llm, config, auth, record, tui, cli, repo]
