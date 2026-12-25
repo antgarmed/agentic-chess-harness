@@ -99,7 +99,12 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         async complete(request, signal, onProgress) {
           const response = await connection.complete(request, signal, onProgress);
           if (response.usage) {
+            const spent = usage[color]?.reasoningTokens;
+            const { reasoningTokens } = response.usage;
             usage[color] = {
+              ...((spent ?? reasoningTokens) !== undefined && {
+                reasoningTokens: (spent ?? 0) + (reasoningTokens ?? 0),
+              }),
               inputTokens: (usage[color]?.inputTokens ?? 0) + response.usage.inputTokens,
               outputTokens: (usage[color]?.outputTokens ?? 0) + response.usage.outputTokens,
             };

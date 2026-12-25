@@ -212,6 +212,23 @@ describe("reasoning", () => {
 });
 
 describe("response", () => {
+  test("tells the reasoning tokens apart, only when the server reports them", async () => {
+    const usage = {
+      prompt_tokens: 3,
+      completion_tokens: 9,
+      completion_tokens_details: { reasoning_tokens: 7 },
+    };
+    const { made } = provider(() =>
+      events([{ choices: [{ delta: {}, finish_reason: "stop" }], usage }]),
+    );
+
+    expect((await complete(made)).usage).toEqual({
+      inputTokens: 3,
+      outputTokens: 9,
+      reasoningTokens: 7,
+    });
+  });
+
   test("reads text, tool calls and usage", async () => {
     const { made } = provider(() =>
       answer({
