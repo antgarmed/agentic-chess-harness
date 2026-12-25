@@ -1,0 +1,29 @@
+name: Task
+description: A feature, a refactor or any other change
+body:
+  - type: dropdown
+    attributes:
+      label: Type
+      options: [feat, refactor, test, docs, ci, chore]
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Area
+      description: See CONTRIBUTING.md.
+      multiple: true
+      options: [core, llm, config, auth, record, tui, cli, repo]
+  - type: textarea
+    attributes:
+      label: Problem
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Proposal
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Done when
+      description: What can be checked once it is finished.
