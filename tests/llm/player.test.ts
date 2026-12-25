@@ -8,6 +8,7 @@ import {
 import {
   createLlmPlayer,
   createMockProvider,
+  type Goal,
   ProviderError,
   type Message,
   type ModelProvider,
@@ -268,4 +269,29 @@ test("reports each request as waiting until its answer starts", async () => {
   const { events } = await setup([say("hm"), move("e5"), say("ok")]);
   const reported = events.flatMap((event) => (event.type === "activity" ? [event.activity] : []));
   expect(reported).toEqual(["waiting", "thinking", "waiting", "thinking", "waiting", "thinking"]);
+});
+
+describe("goal", () => {
+  async function promptWith(goal?: Goal) {
+    const provider = createMockProvider([move("c5"), say("")]);
+    const human = createHumanPlayer();
+    const match = createMatch(createGame({ maxIllegalAttempts: { black: 3 } }), {
+      white: human,
+      black: createLlmPlayer({ provider, model: "m", ...(goal !== undefined && { goal }) }),
+    });
+    match.start();
+    human.submit("e4");
+    await flush();
+    match.dispose();
+    return (provider.requests[0]?.messages[0] as { content: string }).content;
+  }
+
+  test.each([
+    ["play", "Your goal is to play chess."],
+    ["win", "Your goal is to win the game."],
+  ] as const)("%s adds only its sentence to the system prompt", async (goal, sentence) => {
+    const plain = await promptWith();
+    expect(plain).not.toContain("Your goal");
+    expect(await promptWith(goal)).toBe(plain.replace("as black. ", `as black. ${sentence} `));
+  });
 });

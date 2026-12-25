@@ -60,3 +60,27 @@ test("plays two models against each other until the move limit", async () => {
     "the people watching",
   );
 });
+
+test("tells each model its own goal", async () => {
+  const play = (move: string) => ({
+    toolCalls: [{ id: move, name: "play_move", arguments: JSON.stringify({ move }) }],
+  });
+  const done = { toolCalls: [] };
+  const white = createMockProvider([play("e4"), done]);
+  const black = createMockProvider([play("e5"), done]);
+  const session = createSessionFactory({
+    models: {
+      white: { provider: white, model: "a", goal: "win" },
+      black: { provider: black, model: "b", goal: "play" },
+    },
+    maxIllegalAttempts: 3,
+    maxMoves: 1,
+  })();
+  session.match.start();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  const prompt = (provider: typeof white) =>
+    (provider.requests[0]?.messages[0] as { content: string }).content;
+  expect(prompt(white)).toContain("Your goal is to win the game.");
+  expect(prompt(black)).toContain("Your goal is to play chess.");
+});

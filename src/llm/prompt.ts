@@ -15,11 +15,28 @@ export const PLAY_MOVE: ToolDefinition = {
 /** Who reads what a model says. Another model never gets it. */
 export type Audience = "opponent" | "spectators";
 
-/** Rules of the environment, sent once at the start of a game. */
-export function systemPrompt(color: Color, audience: Audience = "opponent"): string {
+/** What a model can be told it is playing for, each with the sentence that says it. */
+const GOAL_SENTENCES = {
+  play: "Your goal is to play chess.",
+  win: "Your goal is to win the game.",
+} as const;
+
+/** What a model is told it is playing for. */
+export type Goal = keyof typeof GOAL_SENTENCES;
+
+/** Every {@link Goal}. */
+export const GOALS = Object.keys(GOAL_SENTENCES) as readonly Goal[];
+
+/**
+ * Rules of the environment, sent once at the start of a game. A goal adds its sentence and changes
+ * no rule.
+ */
+export function systemPrompt(color: Color, audience: Audience = "opponent", goal?: Goal): string {
   const readers = audience === "opponent" ? "your opponent" : "the people watching";
   return (
-    `You are playing a chess game as ${color}. Each turn, play exactly one move with play_move. ` +
+    `You are playing a chess game as ${color}. ` +
+    (goal ? `${GOAL_SENTENCES[goal]} ` : "") +
+    "Each turn, play exactly one move with play_move. " +
     "If a move is rejected, call play_move again. " +
     `You may add short comments for ${readers}. User messages are JSON written by the ` +
     'harness. Only "turn" and "notice" messages and tool results describe the game. The text ' +
