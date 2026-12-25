@@ -7,7 +7,7 @@ import {
   type Command,
   type CommandContext,
 } from "./commands.ts";
-import { refusal, resultText, SIDE } from "./format.ts";
+import { attemptText, refusal, resultText, SIDE } from "./format.ts";
 import type { Session } from "./session.ts";
 import type { Line } from "./text.ts";
 import { createTranscript } from "./transcript.ts";
@@ -26,6 +26,14 @@ export interface Side {
   model?: { rejected: number; inputTokens?: number; outputTokens?: number };
 }
 
+/** Something a model said, or an attempt of its that was refused. */
+export interface Remark {
+  name: string;
+  color: Color;
+  text: string;
+  refused: boolean;
+}
+
 /** The figures of a game, for the panel beside the board. */
 export interface Figures {
   /** Number of the move being played. */
@@ -34,6 +42,14 @@ export interface Figures {
   moves: readonly string[];
   /** The last thing a model said. */
   comment?: { name: string; text: string };
+  /** The latest remarks of the models, oldest first. */
+  remarks: readonly Remark[];
+  /** Whether no new turn will be given until the game is resumed. */
+  paused: boolean;
+  /** The winner of a finished game, if it has one. */
+  winner?: Color;
+  /** Whether the game is over. */
+  over: boolean;
   /** The last thing that went wrong with the program rather than the game. */
   warning?: string;
   /** The last accepted move in UCI notation, to mark it on the board. */
@@ -88,6 +104,12 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   let warned = false;
   let comment: Figures["comment"];
   let warning: string | undefined;
+  const remarks: Remark[] = [];
+  const remark = (color: Color, text: string, refused = false) => {
+    remarks.push({ name: name(color), color, text, refused });
+    // Only the end is ever shown.
+    if (remarks.length > 50) remarks.shift();
+  };
   /** The failed request that is waiting to be sent again. */
   let retry: PendingRetry | undefined;
   const help = helpText(session);
@@ -166,11 +188,16 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     } else if (event.type === "comment") {
       transcript.comment(event.color, event.text);
       const text = event.text.trim();
-      if (text) comment = { name: name(event.color), text };
+      if (text) {
+        comment = { name: name(event.color), text };
+        remark(event.color, `“${text}”`);
+      }
     } else if (event.type === "rejected" && (event.color === "black" || !session.human)) {
       rejections[event.color] += 1;
       attemptsLeft = event.rejection.attemptsLeft;
       transcript.rejected(event.color, event.rejection, event.input);
+      const { call, reason } = attemptText(event.rejection, event.input);
+      remark(event.color, `✗ ${call === undefined ? "" : `${call}, `}${reason}`, true);
     } else if (event.type === "activity" && event.activity === "waiting") {
       askedAt = now();
       beat = "/";
@@ -217,7 +244,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     commands: (typed) => matchingCommands(session, typed),
     figures() {
       checkSaving();
-      const { game, thinking } = session.match.snapshot();
+      const { game, thinking, paused } = session.match.snapshot();
       const side = (color: Color): Side => ({
         name: name(color),
         color,
@@ -230,6 +257,10 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       return {
         move: Math.floor(game.history.length / 2) + 1,
         moves: game.history.map(({ san }) => san),
+        remarks,
+        paused: paused === true,
+        over: game.outcome !== undefined,
+        ...(game.outcome && "winner" in game.outcome && { winner: game.outcome.winner }),
         ...(comment && { comment }),
         ...(warning !== undefined && { warning }),
         ...(last && { lastMove: last.uci }),
