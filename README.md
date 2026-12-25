@@ -61,8 +61,7 @@ progress and `/resume` goes on. The models don't get each other's comments. A ga
 
 ## ChatGPT account
 
-You can sign in with your ChatGPT account (Plus or Pro) to see which models your plan offers to
-ACH. Playing with them is not possible yet. This uses OpenAI's
+Models can play on your ChatGPT plan (Plus or Pro), without an API key. This uses OpenAI's
 [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source), in preview.
 
 ```sh
@@ -70,6 +69,22 @@ ach login chatgpt     # opens the browser, then lists the models
 ach models chatgpt
 ach logout chatgpt
 ```
+
+Then configure them as any other provider:
+
+```toml
+[providers.openai]
+type = "openai"
+auth = "chatgpt"
+
+[players.luna]
+provider = "openai"
+model = "gpt-6-luna"
+reasoning_effort = "low"
+```
+
+The requests count against the limits of your plan, which on Plus are shared with other apps. When
+the limit is reached the game pauses without retrying, and `/retry` goes on later.
 
 From the sources, `ach` is `bun run start`. The browser must run on the same computer as ACH. The
 tokens are kept in `~/.ach/auth.json`, which on Linux only your user can read. Delete that file to
@@ -94,9 +109,9 @@ If a file can't be written, the game goes on and the screen says so.
 
 ## Configuration
 
-Settings are read from `~/.ach/config.toml`. There are two provider types: `openai-compatible`, for
-any server with the OpenAI Chat Completions API and tool calling, and `google`, for the Gemini API of
-Google AI Studio. Unknown keys are errors (providers you don't use are not checked).
+Settings are read from `~/.ach/config.toml`. There are three provider types: `openai-compatible`,
+for any server with the OpenAI Chat Completions API and tool calling, `google`, for the Gemini API of
+Google AI Studio, and `openai`, for your [ChatGPT plan](#chatgpt-account). Unknown keys are errors (providers you don't use are not checked).
 
 ```toml
 [defaults]

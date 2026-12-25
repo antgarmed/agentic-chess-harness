@@ -65,7 +65,9 @@ export function createChatGpt(options: ChatGptOptions) {
     try {
       return await send(url, { ...init, signal: AbortSignal.timeout(30_000) });
     } catch {
-      throw new AuthError(`Cannot reach ${new URL(url).host}. Check the connection and try again`);
+      throw new AuthError(`Cannot reach ${new URL(url).host}. Check the connection and try again`, {
+        transient: true,
+      });
     }
   }
 
@@ -309,6 +311,7 @@ async function failure(what: string, response: Response): Promise<AuthError> {
   const code = errorCode(await json(response));
   return new AuthError(
     `${what}: HTTP ${response.status}${code === undefined ? "" : ` ${printable(code)}`}`,
+    { transient: response.status === 429 || response.status >= 500 },
   );
 }
 

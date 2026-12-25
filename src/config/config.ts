@@ -26,6 +26,14 @@ export type ProviderConfig = {
       /** Replaces the public API, up to the version. */
       baseUrl?: string;
     }
+  | {
+      /** OpenAI's Responses API. */
+      type: "openai";
+      /** How it is paid: with the user's ChatGPT plan, after `ach login chatgpt`. */
+      auth: "chatgpt";
+      /** Never set: the sign-in only works against the public API. */
+      baseUrl?: never;
+    }
 );
 
 /** A player that `--white` or `--black` can name. */
@@ -104,6 +112,11 @@ base_url = "http://localhost:11434/v1"
 # [providers.google]
 # type = "google"
 # api_key_env = "GEMINI_API_KEY"
+
+# Your ChatGPT plan (Plus or Pro), after "ach login chatgpt". Models: "ach models chatgpt".
+# [providers.openai]
+# type = "openai"
+# auth = "chatgpt"
 
 # Players for games between two models: ach --white qwen --black gemma
 # [players.qwen]
@@ -278,14 +291,28 @@ function readProvider(providers: Table, name: string): ProviderConfig {
     "api_key_env",
     "timeout_seconds",
     "preserve_reasoning",
+    "auth",
   ]);
   const type = requiredString(provider, "type", section);
-  if (type !== "openai-compatible" && type !== "google") {
-    throw new ConfigError(`${section} type must be "openai-compatible" or "google"`);
+  if (type !== "openai-compatible" && type !== "google" && type !== "openai") {
+    throw new ConfigError(`${section} type must be "openai-compatible", "google" or "openai"`);
+  }
+  if (type === "openai") {
+    if (provider["auth"] !== "chatgpt") {
+      throw new ConfigError(`${section} needs auth = "chatgpt"`);
+    }
+    // The token of the sign-in must not go anywhere else.
+    for (const key of ["base_url", "api_key_env"]) {
+      if (provider[key] !== undefined) {
+        throw new ConfigError(`${section} takes no "${key}" with type "openai"`);
+      }
+    }
+  } else if (provider["auth"] !== undefined) {
+    throw new ConfigError(`${section} "auth" is only for type "openai"`);
   }
   // Google has a public address, so there it is only for proxies.
   const baseUrl =
-    type === "google" && provider["base_url"] === undefined
+    type !== "openai-compatible" && provider["base_url"] === undefined
       ? undefined
       : readBaseUrl(provider, section);
   const apiKeyEnv =
@@ -312,6 +339,7 @@ function readProvider(providers: Table, name: string): ProviderConfig {
     timeoutMs: positiveInteger(provider, "timeout_seconds", section, 120, 86_400) * 1000,
     preserveReasoning,
   };
+  if (type === "openai") return { ...connection, type, auth: "chatgpt" };
   return type === "google"
     ? { ...connection, type, ...(baseUrl !== undefined && { baseUrl }) }
     : { ...connection, type, baseUrl: baseUrl ?? readBaseUrl(provider, section) };
