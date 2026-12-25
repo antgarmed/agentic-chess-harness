@@ -106,6 +106,7 @@ base_url = "http://localhost:11434/v1"
 # How long the model's reasoning is sent back to it: "turn" (until its turn ends), "game" (the
 # whole game, which costs more on every request) or "off". Some models need it to use tools.
 # Use "off" if the server rejects reasoning_content.
+# It can also be set in [defaults] or in one of the [players], which wins over this one.
 # preserve_reasoning = "turn"
 
 # Google AI Studio. Set provider = "google" above to use it.
@@ -231,8 +232,17 @@ export function parseConfig(
   const player = (key: string): PlayerConfig => {
     const section = `[players.${key}]`;
     const players = table(root["players"], "[players]");
-    const entry = table(players[key], section, ["provider", "model", "reasoning_effort"]);
-    const connection = readProvider(providers(), requiredString(entry, "provider", section));
+    const entry = table(players[key], section, [
+      "provider",
+      "model",
+      "reasoning_effort",
+      "preserve_reasoning",
+    ]);
+    const connection = withRetention(
+      entry,
+      section,
+      readProvider(providers(), requiredString(entry, "provider", section)),
+    );
     const effort = readEffort(entry, section, connection);
     return {
       name: key,
@@ -250,8 +260,17 @@ export function parseConfig(
       "Missing table [defaults], the model you play against. Only --white with --black works without it",
     );
   }
-  const defaults = table(root["defaults"], "[defaults]", ["provider", "model", "reasoning_effort"]);
-  const provider = readProvider(providers(), requiredString(defaults, "provider", "[defaults]"));
+  const defaults = table(root["defaults"], "[defaults]", [
+    "provider",
+    "model",
+    "reasoning_effort",
+    "preserve_reasoning",
+  ]);
+  const provider = withRetention(
+    defaults,
+    "[defaults]",
+    readProvider(providers(), requiredString(defaults, "provider", "[defaults]")),
+  );
   const reasoningEffort = readEffort(defaults, "[defaults]", provider);
   return {
     ...shared,
@@ -327,11 +346,7 @@ function readProvider(providers: Table, name: string): ProviderConfig {
   if (type === "google" && apiKeyEnv === undefined) {
     throw new ConfigError(`${section} needs "api_key_env"`);
   }
-  const retention = provider["preserve_reasoning"] ?? "turn";
-  const preserveReasoning = RETENTIONS.find((known) => known === retention);
-  if (preserveReasoning === undefined) {
-    throw new ConfigError(`${section} "preserve_reasoning" must be "turn", "game" or "off"`);
-  }
+  const preserveReasoning = readRetention(provider, section) ?? "turn";
   const connection = {
     name,
     ...(apiKeyEnv !== undefined && { apiKeyEnv }),
@@ -343,6 +358,23 @@ function readProvider(providers: Table, name: string): ProviderConfig {
   return type === "google"
     ? { ...connection, type, ...(baseUrl !== undefined && { baseUrl }) }
     : { ...connection, type, baseUrl: baseUrl ?? readBaseUrl(provider, section) };
+}
+
+/** Reads the `preserve_reasoning` of a section. */
+function readRetention(from: Table, section: string): ReasoningRetention | undefined {
+  const value = from["preserve_reasoning"];
+  if (value === undefined) return undefined;
+  const retention = RETENTIONS.find((known) => known === value);
+  if (retention === undefined) {
+    throw new ConfigError(`${section} "preserve_reasoning" must be "turn", "game" or "off"`);
+  }
+  return retention;
+}
+
+/** `provider`, with the `preserve_reasoning` of the section that uses it, which wins. */
+function withRetention(from: Table, section: string, provider: ProviderConfig): ProviderConfig {
+  const preserveReasoning = readRetention(from, section);
+  return preserveReasoning === undefined ? provider : { ...provider, preserveReasoning };
 }
 
 /** Reads the `reasoning_effort` of a section, for a model of `provider`. */

@@ -72,6 +72,8 @@ export function createChatGptProvider(options: ChatGptProviderOptions): ModelPro
         // Shows that a long thought is going somewhere, so that it is not taken for silence.
         reasoningSummary: "auto",
         ...(reasoningEffort !== undefined && { reasoningEffort }),
+        // Some models ignore the reasoning of earlier turns unless asked to use it.
+        ...(options.preserveReasoning === "game" && { reasoningContext: "all_turns" }),
       },
     }),
   });

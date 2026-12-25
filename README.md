@@ -141,6 +141,7 @@ base_url = "http://localhost:11434/v1"
 # How long the model's reasoning is sent back to it: "turn" (until its turn ends), "game" (the
 # whole game, which costs more on every request) or "off". Some models need it to use tools.
 # Use "off" if the server rejects reasoning_content.
+# It can also be set in [defaults] or in one of the [players], which wins over this one.
 # preserve_reasoning = "turn"
 
 # Google AI Studio. Set provider = "google" above to use it.
@@ -160,7 +161,11 @@ max_illegal_move_attempts_per_turn = 3
 
 With `preserve_reasoning = "turn"`, the default, the reasoning goes back to the model while its turn
 lasts, refused moves included, and is left out from the next turn on. Saved games keep it in full
-with any value.
+with any value, and record the value each side played with.
+
+`preserve_reasoning` can also go in `[defaults]` or in a player, next to `model`, where it wins over
+the provider's. Two players can then share a provider and differ only in this. With the `openai`
+provider, `"game"` also asks OpenAI to use the reasoning of earlier turns.
 
 `reasoning_effort`, next to `model`, is sent as `reasoning_effort` to an `openai-compatible` server, and as the
 thinking level to `google`, which takes `"minimal"`, `"low"`, `"medium"`, `"high"` or `"xhigh"`.
