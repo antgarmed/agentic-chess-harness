@@ -83,3 +83,16 @@ export function figureLines({ move, white, black }: Figures, width: number): Lin
     ]),
   ];
 }
+
+/** The last `rows` moves of each side, numbered. */
+export function moveRows(moves: readonly string[], rows: number): Line[] {
+  const lines: Line[] = [];
+  for (let index = 0; index < moves.length; index += 2) {
+    lines.push([
+      { text: `${index / 2 + 1}.`.padEnd(5), tone: "dim" },
+      { text: (moves[index] ?? "").padEnd(9) },
+      { text: moves[index + 1] ?? "" },
+    ]);
+  }
+  return lines.slice(-rows);
+}

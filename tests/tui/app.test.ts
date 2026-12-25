@@ -97,6 +97,36 @@ describe("app", () => {
     expect(frame).not.toContain("Tokens in");
   });
 
+  test("shows the big board to the user with room for it, and Ctrl+T changes view", async () => {
+    await open(createDemoProvider(), 100, 30);
+    await send("e4");
+    const board = await shows("I am the offline mock");
+    expect(board).toContain("Moves");
+    expect(board).toContain("says");
+    expect(board).toContain("▀███▀");
+    expect(board).not.toContain("play_move");
+
+    setup.mockInput.pressKey("t", { ctrl: true });
+    const transcript = await shows("play_move(");
+    expect(transcript).not.toContain("▀███▀");
+
+    // The choice holds for the next game.
+    await send("/new");
+    await setup.waitForFrame((frame) => !frame.includes("play_move"));
+    expect(setup.captureCharFrame()).not.toContain("▀███▀");
+  });
+
+  test("keeps the column beside the big board whole while the menu is open", async () => {
+    await open(createDemoProvider(), 96, 28);
+    await send("e4");
+    await shows("I am the offline mock");
+    await setup.mockInput.typeText("/");
+    const frame = await shows("Leave ACH");
+    for (const text of ["Moves", "says", "Tokens out", "Your move (white).", "Ctrl+C quit"]) {
+      expect(frame).toContain(text);
+    }
+  });
+
   test("does not let an early move swallow the next command", async () => {
     let calls = 0;
     await open({

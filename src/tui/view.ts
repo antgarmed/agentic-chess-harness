@@ -30,6 +30,12 @@ export interface Side {
 export interface Figures {
   /** Number of the move being played. */
   move: number;
+  /** The accepted moves in standard notation, oldest first. */
+  moves: readonly string[];
+  /** The last thing a model said. */
+  comment?: { name: string; text: string };
+  /** The last thing that went wrong with the program rather than the game. */
+  warning?: string;
   /** The last accepted move in UCI notation, to mark it on the board. */
   lastMove?: string;
   white: Side;
@@ -80,6 +86,8 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   /** Attempts the model had left after its last rejection. */
   let attemptsLeft: number | undefined;
   let warned = false;
+  let comment: Figures["comment"];
+  let warning: string | undefined;
   /** The failed request that is waiting to be sent again. */
   let retry: PendingRetry | undefined;
   const help = helpText(session);
@@ -134,6 +142,20 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     return session.human ? "Your move (white)." : "";
   }
 
+  function warn(message: string): void {
+    warning = message;
+    transcript.warn(message);
+  }
+
+  /** Puts a failure to save the game in the transcript, once. */
+  function checkSaving(): void {
+    const unsaved = session.recordingError();
+    if (unsaved && !warned) {
+      warned = true;
+      warn(`This game is no longer being saved: ${unsaved.message}`);
+    }
+  }
+
   function handle(event: MatchEvent): void {
     if (event.type === "move") {
       const ply = session.match.snapshot().game.history.length;
@@ -143,6 +165,8 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       notice = undefined;
     } else if (event.type === "comment") {
       transcript.comment(event.color, event.text);
+      const text = event.text.trim();
+      if (text) comment = { name: name(event.color), text };
     } else if (event.type === "rejected" && (event.color === "black" || !session.human)) {
       rejections[event.color] += 1;
       attemptsLeft = event.rejection.attemptsLeft;
@@ -156,7 +180,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       if (beatAt !== 0) beat = beat === "/" ? "\\" : "/";
       beatAt = now();
     } else if (event.type === "late_error") {
-      transcript.warn(event.error.message);
+      warn(event.error.message);
     }
   }
 
@@ -187,15 +211,12 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     },
     submit,
     transcript() {
-      const unsaved = session.recordingError();
-      if (unsaved && !warned) {
-        warned = true;
-        transcript.warn(`This game is no longer being saved: ${unsaved.message}`);
-      }
+      checkSaving();
       return transcript.lines();
     },
     commands: (typed) => matchingCommands(session, typed),
     figures() {
+      checkSaving();
       const { game, thinking } = session.match.snapshot();
       const side = (color: Color): Side => ({
         name: name(color),
@@ -208,6 +229,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       const last = game.history.at(-1);
       return {
         move: Math.floor(game.history.length / 2) + 1,
+        moves: game.history.map(({ san }) => san),
+        ...(comment && { comment }),
+        ...(warning !== undefined && { warning }),
         ...(last && { lastMove: last.uci }),
         white: side("white"),
         black: side("black"),

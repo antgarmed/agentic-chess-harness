@@ -6,10 +6,10 @@ import {
   ScrollBoxRenderable,
   TextRenderable,
 } from "@opentui/core";
-import { boardText } from "./board.ts";
-import { figureLines, menuText, paint, sideLine } from "./paint.ts";
+import { BIG_BOARD, bigBoardText, boardText } from "./board.ts";
+import { figureLines, menuText, moveRows, paint, sideLine } from "./paint.ts";
 import type { Session } from "./session.ts";
-import { createGameView, type GameView } from "./view.ts";
+import { createGameView, type Figures, type GameView } from "./view.ts";
 
 /** What the interface needs from the program. */
 export interface AppOptions {
@@ -26,6 +26,12 @@ const MIN_HEIGHT = 13;
 const FULL_WIDTH = 72;
 const FULL_HEIGHT = 24;
 
+/** The big board takes its own size, a title, two names and a column of 36 beside it. */
+const BOARD_VIEW_WIDTH = 96;
+const BOARD_VIEW_HEIGHT = BIG_BOARD.height + 3;
+/** Lines of the last comment beside the big board. */
+const COMMENT_LINES = 4;
+
 /** The panel beside the board: its border and a space on each side around the 27 of the board. */
 const PANEL_WIDTH = 31;
 const BORDER = "#3b4261";
@@ -41,6 +47,26 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   const screen = new BoxRenderable(ctx, { flexDirection: "column", width: "100%", height: "100%" });
   const main = new BoxRenderable(ctx, { flexDirection: "row", flexGrow: 1, gap: 2 });
   const talk = new BoxRenderable(ctx, { flexDirection: "column", flexGrow: 1 });
+  // The view of the big board: the board on the left, and what goes with it above the input.
+  const stage = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, visible: false });
+  const opponent = new TextRenderable(ctx, { content: "", height: 1 });
+  const bigBoard = new TextRenderable(ctx, { ...BIG_BOARD });
+  const player = new TextRenderable(ctx, { content: "", height: 1 });
+  const titled = (title: string) =>
+    new BoxRenderable(ctx, {
+      title,
+      borderStyle: "rounded",
+      borderColor: BORDER,
+      paddingLeft: 1,
+      flexShrink: 0,
+      overflow: "hidden",
+    });
+  const aside = new BoxRenderable(ctx, { flexDirection: "column", flexGrow: 1, visible: false });
+  const movesBox = titled("Moves");
+  const moves = new TextRenderable(ctx, { content: "" });
+  const saysBox = titled("");
+  const says = new TextRenderable(ctx, { content: "", width: "100%" });
+  const tally = new TextRenderable(ctx, { content: "", flexShrink: 0, height: 4 });
   const transcript = new ScrollBoxRenderable(ctx, {
     flexGrow: 1,
     stickyScroll: true,
@@ -57,7 +83,7 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   });
   const input = new InputRenderable(ctx, { width: "100%" });
   const keys = new TextRenderable(ctx, {
-    content: "Enter send · PgUp/PgDn scroll · Ctrl+C quit",
+    content: "",
     fg: "#8f99c0",
     height: 1,
     flexShrink: 0,
@@ -75,8 +101,13 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
 
   transcript.add(log);
   prompt.add(input);
-  for (const part of [transcript, status, menu, prompt, keys]) talk.add(part);
+  movesBox.add(moves);
+  saysBox.add(says);
+  for (const part of [movesBox, saysBox, tally]) aside.add(part);
+  for (const part of [opponent, bigBoard, player]) stage.add(part);
+  for (const part of [aside, transcript, status, menu, prompt, keys]) talk.add(part);
   for (const part of [top, board, bottom, figures]) panel.add(part);
+  main.add(stage);
   main.add(talk);
   main.add(panel);
   screen.add(new TextRenderable(ctx, { content: title, flexShrink: 0 }));
@@ -91,9 +122,32 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
 
   /** The command marked in the menu. */
   let chosen = 0;
+  /** The view the user wants, which a game against a model can have if there is room. */
+  let wanted: "board" | "transcript" = "board";
 
-  function drawPanel(full: boolean): void {
-    const figured = view.figures();
+  /** Whether this game, on this terminal, can be shown with the big board. */
+  const boardFits = () =>
+    session.human !== undefined &&
+    renderer.width >= BOARD_VIEW_WIDTH &&
+    renderer.height >= BOARD_VIEW_HEIGHT;
+
+  function drawBoardView(figured: Figures): void {
+    bigBoard.content = bigBoardText(session.match.snapshot().game.fen, figured.lastMove);
+    opponent.content = paint([sideLine(figured.black)]);
+    player.content = paint([sideLine(figured.white)]);
+    const { comment, warning } = figured;
+    saysBox.title = warning === undefined && comment ? `${comment.name} says` : "";
+    saysBox.height = COMMENT_LINES + 2;
+    says.content = warning === undefined ? (comment?.text ?? "") : `! ${warning}`;
+    tally.content = paint(figureLines(figured, renderer.width - BIG_BOARD.width - 2));
+    // The moves take the rows that the rest of the column leaves.
+    const taken = COMMENT_LINES + 2 + 4 + view.statusHeight() + view.commands(input.value).length;
+    const rows = Math.max(1, renderer.height - 1 - taken - 3 - 1 - 2);
+    movesBox.height = rows + 2;
+    moves.content = paint(moveRows(figured.moves, rows));
+  }
+
+  function drawPanel(full: boolean, figured: Figures): void {
     panel.border = full;
     panel.width = full ? PANEL_WIDTH : 27;
     panel.paddingLeft = full ? 1 : 0;
@@ -120,22 +174,38 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
       notice.content = `Enlarge the terminal to ${MIN_WIDTH}x${MIN_HEIGHT} or more.`;
       return;
     }
-    const full = renderer.width >= FULL_WIDTH && renderer.height >= FULL_HEIGHT;
+    const fits = boardFits();
+    const big = fits && wanted === "board";
+    const full = big || (renderer.width >= FULL_WIDTH && renderer.height >= FULL_HEIGHT);
+    stage.visible = big;
+    aside.visible = big;
+    transcript.visible = !big;
+    panel.visible = !big;
     prompt.border = full;
     prompt.paddingLeft = full ? 1 : 0;
     keys.visible = full;
-    log.content = paint(view.transcript());
+    keys.content = [
+      ...(big ? [] : ["PgUp/PgDn scroll"]),
+      ...(fits ? ["Ctrl+T view"] : []),
+      "Ctrl+C quit",
+    ].join(" · ");
+    // The whole help does not fit beside the big board.
+    input.placeholder = big ? "Type a move, or / for commands" : view.help;
     status.height = view.statusHeight();
     status.content = view.status();
     drawMenu(full);
-    drawPanel(full);
+    const figured = view.figures();
+    if (big) drawBoardView(figured);
+    else {
+      log.content = paint(view.transcript());
+      drawPanel(full, figured);
+    }
   }
 
   function newGame(): void {
     session?.match.dispose();
     session = newSession();
     view = createGameView(session);
-    input.placeholder = view.help;
     const shown = view;
     session.watchRetries((pending) => {
       // A game that was left can still end its wait.
@@ -178,6 +248,12 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
   });
   renderer.on("resize", draw);
   renderer.keyInput.on("keypress", (key) => {
+    if (key.ctrl && key.name === "t") {
+      if (!boardFits()) return;
+      wanted = wanted === "board" ? "transcript" : "board";
+      draw();
+      return;
+    }
     const offered = view.commands(input.value).length;
     if (offered > 0 && (key.name === "up" || key.name === "down")) {
       chosen = (chosen + (key.name === "up" ? offered - 1 : 1)) % offered;
