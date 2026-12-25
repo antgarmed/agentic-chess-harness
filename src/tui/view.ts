@@ -252,7 +252,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       const side = (color: Color): Side => ({
         name: name(color),
         color,
-        active: !game.outcome && (thinking ?? game.turn) === color,
+        // A paused game between models asks nobody, though it is the turn of one of them.
+        active:
+          !game.outcome && (thinking ?? (paused && !session.human ? null : game.turn)) === color,
         ...((color === "black" || !session.human) && {
           model: { rejected: rejections[color], ...session.usage(color) },
         }),
