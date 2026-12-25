@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.1.0...v0.2.0) (2026-12-25)
+
+
+### Features
+
+* play on a ChatGPT plan ([#25](https://github.com/antgarmed/agentic-chess-harness/issues/25)) ([8c40bd8](https://github.com/antgarmed/agentic-chess-harness/commit/8c40bd888033e8ad18527c4b7f1f03a96b5c716c))
+* retry failed model requests automatically ([#21](https://github.com/antgarmed/agentic-chess-harness/issues/21)) ([95ba845](https://github.com/antgarmed/agentic-chess-harness/commit/95ba8452defd74254908a874011ca11d5e259b0a))
+* sign in with ChatGPT and list its models ([#24](https://github.com/antgarmed/agentic-chess-harness/issues/24)) ([3b0d0ab](https://github.com/antgarmed/agentic-chess-harness/commit/3b0d0abfad3daa8bdc5422c399e1132f0536feea))
+* watch two models play each other ([#23](https://github.com/antgarmed/agentic-chess-harness/issues/23)) ([ea734c1](https://github.com/antgarmed/agentic-chess-harness/commit/ea734c178b6142cf803357e231f6441be21b6753))
+
+
+### Bug Fixes
+
+* **tui:** trim line breaks around model comments ([#26](https://github.com/antgarmed/agentic-chess-harness/issues/26)) ([d0fe2bd](https://github.com/antgarmed/agentic-chess-harness/commit/d0fe2bd56822ecb723a1026d351cf780b613aa11))
+
 ## 0.1.0 (2026-12-24)
 
 
