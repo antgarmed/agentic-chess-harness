@@ -124,6 +124,10 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
     recorder?.watch(match);
     return {
       match,
+      names: {
+        ...(white && { white: white.name ?? white.model }),
+        ...(black && { black: black.name ?? black.model }),
+      },
       ...(!versus && { human }),
       usage: (color) => usage[color],
       watchRetries: (listener) => {

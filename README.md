@@ -29,7 +29,9 @@ Type a move in SAN or UCI (`e4`, `Nf3`, `g1f3`, `O-O`, `e8=Q`) and press Enter. 
 | `/retry`  | ask the model again after a technical error |
 | `/quit`   | leave (Ctrl+C works too)                    |
 
-PageUp and PageDown scroll the transcript.
+Typing `/` lists the commands of the game: arrows choose one, Enter runs it and Esc closes the list.
+PageUp and PageDown scroll the transcript, which tells the game turn by turn with each `play_move`
+call. The borders and the figures beside the board need a terminal of 72x24 or more.
 
 When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
 the server reports them.

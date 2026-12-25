@@ -1,11 +1,40 @@
 import type { Color, MatchEvent } from "../core/index.ts";
 import type { PendingRetry } from "../llm/index.ts";
-import { findCommand, helpText, type CommandContext } from "./commands.ts";
-import { moveLine, refusal, rejectionLine, resultText, SIDE } from "./format.ts";
+import {
+  findCommand,
+  helpText,
+  matchingCommands,
+  type Command,
+  type CommandContext,
+} from "./commands.ts";
+import { refusal, resultText, SIDE } from "./format.ts";
 import type { Session } from "./session.ts";
+import type { Line } from "./text.ts";
+import { createTranscript } from "./transcript.ts";
 
 /** Pieces can come faster than the screen is drawn, which would make the mark look still. */
 const BEAT_MS = 100;
+
+/** How one side stands, for the panel beside the board. */
+export interface Side {
+  /** `You`, or the name of the player or its model. */
+  name: string;
+  color: Color;
+  /** Whether it is its turn or its player is still at work. */
+  active: boolean;
+  /** What its model has cost so far. Absent for the user. */
+  model?: { rejected: number; inputTokens?: number; outputTokens?: number };
+}
+
+/** The figures of a game, for the panel beside the board. */
+export interface Figures {
+  /** Number of the move being played. */
+  move: number;
+  /** The last accepted move in UCI notation, to mark it on the board. */
+  lastMove?: string;
+  white: Side;
+  black: Side;
+}
 
 /**
  * What one game has to say on screen. The game state stays in the match: this only keeps the
@@ -21,7 +50,11 @@ export interface GameView {
   /** Acts on a line the user sent: a command or a move. */
   submit(text: string, actions: Pick<CommandContext, "newGame" | "quit">): void;
   /** The lines of the game so far, oldest first. */
-  transcript(): readonly string[];
+  transcript(): readonly Line[];
+  /** The commands to offer for what is being typed. */
+  commands(typed: string): readonly Command[];
+  /** How the game stands. */
+  figures(): Figures;
   /** What is going on now, in up to {@link GameView.statusHeight} lines. */
   status(): string;
   /** Lines the status needs: the result of two models takes one more. */
@@ -34,7 +67,9 @@ export interface GameView {
  * @param now The clock behind the seconds of a request, in milliseconds.
  */
 export function createGameView(session: Session, now: () => number = Date.now): GameView {
-  const lines: string[] = [];
+  const name = (color: Color) =>
+    color === "white" && session.human ? "You" : (session.names[color] ?? SIDE[color]);
+  const transcript = createTranscript(name);
   let notice: string | undefined;
   const rejections: Record<Color, number> = { white: 0, black: 0 };
   /** When the model was last asked. */
@@ -102,18 +137,16 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   function handle(event: MatchEvent): void {
     if (event.type === "move") {
       const ply = session.match.snapshot().game.history.length;
-      lines.push(moveLine(event.color, event.move, ply));
+      const called = event.color === "black" || !session.human;
+      transcript.move(event.color, event.move, ply, called);
       // What was said about the previous position no longer applies.
       notice = undefined;
     } else if (event.type === "comment") {
-      // Some models pad what they say with line breaks. The game file keeps it as it was sent.
-      const text = event.text.trim();
-      const speaker = session.human ? "" : `${SIDE[event.color]}: `;
-      if (text) lines.push(`   ${speaker}“${text}”`);
+      transcript.comment(event.color, event.text);
     } else if (event.type === "rejected" && (event.color === "black" || !session.human)) {
       rejections[event.color] += 1;
       attemptsLeft = event.rejection.attemptsLeft;
-      lines.push(rejectionLine(event.color, event.rejection, event.input));
+      transcript.rejected(event.color, event.rejection, event.input);
     } else if (event.type === "activity" && event.activity === "waiting") {
       askedAt = now();
       beat = "/";
@@ -123,7 +156,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       if (beatAt !== 0) beat = beat === "/" ? "\\" : "/";
       beatAt = now();
     } else if (event.type === "late_error") {
-      lines.push(`! ${event.error.message}`);
+      transcript.warn(event.error.message);
     }
   }
 
@@ -157,9 +190,28 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       const unsaved = session.recordingError();
       if (unsaved && !warned) {
         warned = true;
-        lines.push(`! This game is no longer being saved: ${unsaved.message}`);
+        transcript.warn(`This game is no longer being saved: ${unsaved.message}`);
       }
-      return lines;
+      return transcript.lines();
+    },
+    commands: (typed) => matchingCommands(session, typed),
+    figures() {
+      const { game, thinking } = session.match.snapshot();
+      const side = (color: Color): Side => ({
+        name: name(color),
+        color,
+        active: !game.outcome && (thinking ?? game.turn) === color,
+        ...((color === "black" || !session.human) && {
+          model: { rejected: rejections[color], ...session.usage(color) },
+        }),
+      });
+      const last = game.history.at(-1);
+      return {
+        move: Math.floor(game.history.length / 2) + 1,
+        ...(last && { lastMove: last.uci }),
+        white: side("white"),
+        black: side("black"),
+      };
     },
     status,
     statusHeight: () => (session.human || !session.match.snapshot().game.outcome ? 2 : 3),

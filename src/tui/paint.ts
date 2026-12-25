@@ -1,0 +1,85 @@
+import { bg, bold, fg, StyledText, type TextChunk } from "@opentui/core";
+import type { Command } from "./commands.ts";
+import type { Line, Tone } from "./text.ts";
+import type { Figures, Side } from "./view.ts";
+
+const TONES: Record<Tone, string> = {
+  you: "#9ece6a",
+  white: "#7dcfff",
+  black: "#bb9af7",
+  good: "#9ece6a",
+  bad: "#f7768e",
+  busy: "#e0af68",
+  dim: "#8f99c0",
+  command: "#e0af68",
+};
+/** The background of the chosen command. */
+const CHOSEN = "#7dcfff";
+
+/** Turns lines into what OpenTUI draws. */
+export function paint(lines: readonly Line[]): StyledText {
+  const chunks: TextChunk[] = [];
+  const add = (chunk: TextChunk) => chunks.push(...new StyledText([chunk]).chunks);
+  for (const [index, line] of lines.entries()) {
+    if (index > 0) add(fg(TONES.dim)("\n"));
+    for (const { text, tone, bold: strong } of line) {
+      // Plain text keeps the colours of the terminal.
+      const coloured: TextChunk = tone ? fg(TONES[tone])(text) : { __isChunk: true, text };
+      add(strong ? bold(coloured) : coloured);
+    }
+  }
+  return new StyledText(chunks);
+}
+
+/**
+ * The menu of commands, one per line, with the chosen one marked.
+ *
+ * @param described Whether there is room to say what each one does.
+ */
+export function menuText(
+  commands: readonly Command[],
+  chosen: number,
+  described: boolean,
+): StyledText {
+  const chunks: TextChunk[] = [];
+  const add = (chunk: TextChunk) => chunks.push(...new StyledText([chunk]).chunks);
+  for (const [index, { name, description }] of commands.entries()) {
+    if (index > 0) add(fg(TONES.dim)("\n"));
+    const label = ` ${name.padEnd(9)}`;
+    const about = described ? `${description} ` : "";
+    if (index === chosen) add(bg(CHOSEN)(fg("#14161f")(`${label}${about}`)));
+    else {
+      add(fg(TONES.command)(label));
+      add(fg(TONES.dim)(about));
+    }
+  }
+  return new StyledText(chunks);
+}
+
+/** A side as the panel heads it. */
+export function sideLine({ name, color, active }: Side): Line {
+  return [
+    { text: active ? "● " : "○ ", tone: active ? "busy" : "dim" },
+    { text: name.length > 18 ? `${name.slice(0, 17)}…` : name, bold: true },
+    { text: `  ${color === "white" ? "White" : "Black"}`, tone: "dim" },
+  ];
+}
+
+/** The figures under the board, `width` characters wide. */
+export function figureLines({ move, white, black }: Figures, width: number): Line[] {
+  const row = (label: string, value: string | number | undefined): Line => [
+    { text: label, tone: "dim" },
+    { text: String(value ?? "–").padStart(width - label.length) },
+  ];
+  const models = [white, black].filter((side) => side.model);
+  return [
+    row("Move", move),
+    ...models.flatMap(({ name, color, model }) => [
+      // With one model, the panel has already named it.
+      ...(models.length > 1 ? [[{ text: name.slice(0, width), tone: color }]] : []),
+      row("Rejected", model?.rejected),
+      row("Tokens in", model?.inputTokens),
+      row("Tokens out", model?.outputTokens),
+    ]),
+  ];
+}

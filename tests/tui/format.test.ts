@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { rejectionLine } from "../../src/tui/format.ts";
+import { attemptText } from "../../src/tui/format.ts";
 
-const line = (input: string) =>
-  rejectionLine("black", { status: "rejected", reason: "illegal_move" }, input);
+const attempt = (input: string) =>
+  attemptText({ status: "rejected", reason: "illegal_move" }, input);
 
 test("keeps what the model sent to one short, printable line", () => {
-  expect(line("a\n\tb\u001b\u202e")).toBe('✗ Black: "a b", illegal move');
-  expect(line("x".repeat(59) + "😀😀")).toBe(`✗ Black: "${"x".repeat(59)}😀…", illegal move`);
-  expect(line("")).toBe("✗ Black: illegal move");
+  expect(attempt("a\n\tb\u001b\u202e").call).toBe("play_move(a b)");
+  expect(attempt("x".repeat(59) + "😀😀").call).toBe(`play_move(${"x".repeat(59)}😀…)`);
+  expect(attempt("")).toEqual({ reason: "illegal move" });
 });
