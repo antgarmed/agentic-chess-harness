@@ -45,7 +45,9 @@ Pragmatic SOLID. The core doesn't depend on the user interface or the model prov
 - `src/llm` holds the provider port, its adapters and the model player, `src/config` the settings
   file, `src/auth` the ChatGPT sign-in, `src/record` the game files, and `src/tui` the terminal
   interface. `src/session.ts`, `src/account.ts` and `src/main.ts` wire them.
-- Dependencies point towards the core, never out of it.
+- Dependencies point towards the core, never out of it. `auth` imports no other folder, `llm` only
+  `core`, and `config`, `record` and `tui` only `core` and `llm`. `tests/core/boundaries.test.ts`
+  checks this too, and a new folder needs its rule there.
 - chess.js types don't leave the core.
 - Don't add an interface or abstraction for a feature that doesn't exist yet.
 
