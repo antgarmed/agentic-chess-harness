@@ -1,0 +1,167 @@
+import type { Color, MatchEvent } from "../core/index.ts";
+import type { PendingRetry } from "../llm/index.ts";
+import { findCommand, helpText, type CommandContext } from "./commands.ts";
+import { moveLine, refusal, rejectionLine, resultText, SIDE } from "./format.ts";
+import type { Session } from "./session.ts";
+
+/** Pieces can come faster than the screen is drawn, which would make the mark look still. */
+const BEAT_MS = 100;
+
+/**
+ * What one game has to say on screen. The game state stays in the match: this only keeps the
+ * transcript and what it has to tell the user, and draws nothing.
+ */
+export interface GameView {
+  /** What can be typed during this game. */
+  readonly help: string;
+  /** Takes in an event of the match. */
+  handle(event: MatchEvent): void;
+  /** Takes in that a failed request is waiting to be sent again, or no longer is. */
+  retrying(pending: PendingRetry | undefined): void;
+  /** Acts on a line the user sent: a command or a move. */
+  submit(text: string, actions: Pick<CommandContext, "newGame" | "quit">): void;
+  /** The lines of the game so far, oldest first. */
+  transcript(): readonly string[];
+  /** What is going on now, in up to {@link GameView.statusHeight} lines. */
+  status(): string;
+  /** Lines the status needs: the result of two models takes one more. */
+  statusHeight(): number;
+}
+
+/**
+ * Creates the view of `session`, to be used for that game only.
+ *
+ * @param now The clock behind the seconds of a request, in milliseconds.
+ */
+export function createGameView(session: Session, now: () => number = Date.now): GameView {
+  const lines: string[] = [];
+  let notice: string | undefined;
+  const rejections: Record<Color, number> = { white: 0, black: 0 };
+  /** When the model was last asked. */
+  let askedAt = 0;
+  /** Turns over while the answer of the model arrives, and stands still when it stalls. */
+  let beat: "/" | "\\" = "/";
+  let beatAt = 0;
+  /** Attempts the model had left after its last rejection. */
+  let attemptsLeft: number | undefined;
+  let warned = false;
+  /** The failed request that is waiting to be sent again. */
+  let retry: PendingRetry | undefined;
+  const help = helpText(session);
+
+  /** The result and, for each model, what it cost. */
+  function summary(): string {
+    const { outcome } = session.match.snapshot().game;
+    if (!outcome) return "";
+    const watching = !session.human;
+    const figures = (color: Color) => {
+      const usage = session.usage(color);
+      const tokens = usage ? `, ${usage.inputTokens} tokens in, ${usage.outputTokens} out` : "";
+      const count = rejections[color];
+      return `${count} rejected ${count === 1 ? "attempt" : "attempts"}${tokens}`;
+    };
+    const models = watching
+      ? [`White: ${figures("white")}`, `Black: ${figures("black")}`]
+      : [`Model: ${figures("black")}`];
+    return [`${resultText(outcome, watching)}. Type /new to play again.`, ...models].join("\n");
+  }
+
+  function status(): string {
+    const { game, thinking, activity, error, paused } = session.match.snapshot();
+    if (game.outcome) return summary();
+    // One line: a server can answer with a whole HTML page.
+    if (error) return `Type /retry to ask again, or /new.\n${error.message.replace(/\s+/g, " ")}`;
+    if (notice) return notice;
+    if (paused && !thinking) return "Paused. Type /resume to go on.";
+    // The side of a model that is at work, never the user's.
+    const model = thinking === "black" || !session.human ? thinking : undefined;
+    if (model && retry) {
+      const left = Math.max(0, Math.ceil((retry.at - now()) / 1000));
+      return `Retrying in ${left} s…\n${retry.error.message.replace(/\s+/g, " ")}`;
+    }
+    if (model) {
+      const side = SIDE[model];
+      if (game.turn !== model && session.human)
+        return `${side} is finishing its turn, wait to move…`;
+      // Attempts are counted per turn, so both figures belong to this one.
+      const tries = game.illegalAttempts;
+      const attempt =
+        tries > 0 && attemptsLeft !== undefined
+          ? ` (attempt ${tries + 1} of ${tries + attemptsLeft})`
+          : "";
+      const waiting = paused ? " (pausing after this turn)" : "";
+      if (!activity) return `${side} is thinking…${attempt}${waiting}`;
+      const seconds = `${Math.floor((now() - askedAt) / 1000)} s`;
+      return activity === "waiting"
+        ? `Waiting for ${session.human ? "the model" : side}… ${seconds}${attempt}${waiting}`
+        : `${side} is thinking… ${seconds} ${beat}${attempt}${waiting}`;
+    }
+    return session.human ? "Your move (white)." : "";
+  }
+
+  function handle(event: MatchEvent): void {
+    if (event.type === "move") {
+      const ply = session.match.snapshot().game.history.length;
+      lines.push(moveLine(event.color, event.move, ply));
+      // What was said about the previous position no longer applies.
+      notice = undefined;
+    } else if (event.type === "comment") {
+      // Some models pad what they say with line breaks. The game file keeps it as it was sent.
+      const text = event.text.trim();
+      const speaker = session.human ? "" : `${SIDE[event.color]}: `;
+      if (text) lines.push(`   ${speaker}“${text}”`);
+    } else if (event.type === "rejected" && (event.color === "black" || !session.human)) {
+      rejections[event.color] += 1;
+      attemptsLeft = event.rejection.attemptsLeft;
+      lines.push(rejectionLine(event.color, event.rejection, event.input));
+    } else if (event.type === "activity" && event.activity === "waiting") {
+      askedAt = now();
+      beat = "/";
+      beatAt = 0;
+    } else if (event.type === "activity" && now() - beatAt >= BEAT_MS) {
+      // The first piece of an answer only starts the mark.
+      if (beatAt !== 0) beat = beat === "/" ? "\\" : "/";
+      beatAt = now();
+    } else if (event.type === "late_error") {
+      lines.push(`! ${event.error.message}`);
+    }
+  }
+
+  function submit(text: string, actions: Pick<CommandContext, "newGame" | "quit">): void {
+    notice = undefined;
+    const { human } = session;
+    const command = findCommand(session, text);
+    if (command) command.run({ session, ...actions });
+    else if (text.startsWith("/")) notice = `Unknown command: ${text}. ${help}`;
+    else if (!human) notice = `You are watching. ${help}`;
+    else if (!session.match.snapshot().game.outcome) {
+      const result = human.submit(text);
+      if (!result) {
+        notice = "It is not your turn yet.";
+      } else if (result.status === "rejected") {
+        notice = refusal(text, result);
+      }
+    }
+  }
+
+  return {
+    help,
+    handle,
+    retrying(pending) {
+      // The seconds of the next request count from when it goes out.
+      if (!pending) askedAt = now();
+      retry = pending;
+    },
+    submit,
+    transcript() {
+      const unsaved = session.recordingError();
+      if (unsaved && !warned) {
+        warned = true;
+        lines.push(`! This game is no longer being saved: ${unsaved.message}`);
+      }
+      return lines;
+    },
+    status,
+    statusHeight: () => (session.human || !session.match.snapshot().game.outcome ? 2 : 3),
+  };
+}
