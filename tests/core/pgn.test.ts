@@ -67,6 +67,17 @@ describe("toPgn", () => {
     expect(text).toContain("{Stopped at the move limit} *");
   });
 
+  test("keeps a move number apart when the final comment overflows the line", () => {
+    const moves = "a3 Na6 g3 Nb8 Nh3 Nf6 d3 c5 b3 h5 d4 e6 Nd2 Ng4".split(" ");
+    const game = played(moves);
+    game.resign("white");
+    const movetext = pgn(game).split("\n\n")[1]!;
+    expect(movetext.replaceAll("\n", " ")).toBe(
+      "1. a3 Na6 2. g3 Nb8 3. Nh3 Nf6 4. d3 c5 5. b3 h5 6. d4 e6 7. Nd2 Ng4 {White resigns} 0-1 ",
+    );
+    expect(movetext.split("\n").every((line) => line.length <= 80)).toBeTrue();
+  });
+
   test("writes a draw", () => {
     const shuffle = ["Nf3", "Nf6", "Ng1", "Ng8"];
     const text = pgn(played([...shuffle, ...shuffle]));
