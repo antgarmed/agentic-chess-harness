@@ -1,7 +1,16 @@
 # Contributing
 
 The rules for language, documentation, commits and pull requests are in the
-[Contributing section of the README](README.md#contributing). This file covers issues.
+[Contributing section of the README](README.md#contributing). This file covers issues and how pull
+requests link to them.
+
+## Pull requests
+
+Every pull request has an associated issue. Open the issue first if there is none, and write
+`Closes #N` in the pull request description, so merging closes it. When one issue takes several pull
+requests, write `Part of #N` in all but the last one.
+
+The release pull requests that release-please opens are the only exception.
 
 ## Writing an issue
 

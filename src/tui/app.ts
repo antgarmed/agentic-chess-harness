@@ -8,6 +8,7 @@ import {
 } from "@opentui/core";
 import { BIG_BOARD, bigBoardText, boardText } from "./board.ts";
 import { systemClipboard, type CopyResult, type CopyText } from "./clipboard.ts";
+import { createMatchCenter, MATCH_CENTER } from "./match-center.ts";
 import { figureLines, menuText, moveRows, paint, sideLine } from "./paint.ts";
 import type { Session } from "./session.ts";
 import { createGameView, type Figures, type GameView } from "./view.ts";
@@ -73,6 +74,8 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   const saysBox = titled("");
   const says = new TextRenderable(ctx, { content: "", width: "100%" });
   const tally = new TextRenderable(ctx, { content: "", flexShrink: 0, height: 4 });
+  // Under the match center, which takes the whole width: the status and the input.
+  const below = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, visible: false });
   const transcript = new ScrollBoxRenderable(ctx, {
     flexGrow: 1,
     stickyScroll: true,
@@ -105,6 +108,7 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   const bottom = new TextRenderable(ctx, { content: "", height: 1, flexShrink: 0 });
   const figures = new TextRenderable(ctx, { content: "", marginTop: 1, flexShrink: 0 });
 
+  const center = createMatchCenter(ctx, { border: BORDER, title: ACCENT });
   transcript.add(log);
   prompt.add(input);
   movesBox.add(moves);
@@ -117,7 +121,9 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   main.add(talk);
   main.add(panel);
   screen.add(new TextRenderable(ctx, { content: title, flexShrink: 0 }));
+  screen.add(center.box);
   screen.add(main);
+  screen.add(below);
   // Without room for the game, only the notice to enlarge the terminal is left.
   const notice = new TextRenderable(ctx, { content: "", visible: false });
   screen.add(notice);
@@ -131,11 +137,28 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   /** The view the user wants, which a game against a model can have if there is room. */
   let wanted: "board" | "transcript" = "board";
 
-  /** Whether this game, on this terminal, can be shown with the big board. */
-  const boardFits = () =>
-    session.human !== undefined &&
-    renderer.width >= BOARD_VIEW_WIDTH &&
-    renderer.height >= BOARD_VIEW_HEIGHT;
+  /** Whether this game, on this terminal, has a view other than the transcript. */
+  const boardFits = () => {
+    const room = session.human
+      ? { width: BOARD_VIEW_WIDTH, height: BOARD_VIEW_HEIGHT }
+      : MATCH_CENTER;
+    return renderer.width >= room.width && renderer.height >= room.height;
+  };
+
+  /**
+   * The status, menu, input and keys sit beside the board, or under the match center, which needs
+   * the whole width.
+   */
+  function place(under: boolean): void {
+    const parts = [status, menu, prompt, keys];
+    const home = under ? below : talk;
+    if (status.parent === home) return;
+    for (const part of parts) {
+      part.parent?.remove(part);
+      home.add(part);
+    }
+    input.focus();
+  }
 
   function drawBoardView(figured: Figures): void {
     bigBoard.content = bigBoardText(session.match.snapshot().game.fen, figured.lastMove);
@@ -177,32 +200,51 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     main.visible = !small;
     notice.visible = small;
     if (small) {
+      center.box.visible = false;
+      below.visible = false;
       notice.content = `Enlarge the terminal to ${MIN_WIDTH}x${MIN_HEIGHT} or more.`;
       return;
     }
     const fits = boardFits();
-    const big = fits && wanted === "board";
-    const full = big || (renderer.width >= FULL_WIDTH && renderer.height >= FULL_HEIGHT);
+    const other = fits && wanted === "board";
+    const big = other && session.human !== undefined;
+    const watching = other && !big;
+    const full = other || (renderer.width >= FULL_WIDTH && renderer.height >= FULL_HEIGHT);
+    place(watching);
+    main.visible = !watching;
+    center.box.visible = watching;
+    below.visible = watching;
     stage.visible = big;
     aside.visible = big;
-    transcript.visible = !big;
-    panel.visible = !big;
+    transcript.visible = !other;
+    panel.visible = !other;
     prompt.border = full;
     prompt.paddingLeft = full ? 1 : 0;
     keys.visible = full;
     keys.content = [
-      ...(big ? [] : ["PgUp/PgDn scroll"]),
+      ...(other ? [] : ["PgUp/PgDn scroll"]),
       ...(fits ? ["Ctrl+T view"] : []),
       "Ctrl+C quit",
     ].join(" · ");
     // The whole help does not fit beside the big board.
     input.placeholder = big ? "Type a move, or / for commands" : view.help;
-    status.height = view.statusHeight();
-    status.content = view.status();
-    drawMenu(full);
     const figured = view.figures();
+    // The cards already count the rejections that follow a result.
+    const result = watching && figured.over;
+    const said = view.status();
+    // A result keeps its line, below the one of a copy if there is one.
+    const lines = result ? view.statusHeight() - 2 : view.statusHeight();
+    status.height = lines;
+    status.content = result ? said.split("\n").slice(0, lines).join("\n") : said;
+    drawMenu(full);
     if (big) drawBoardView(figured);
-    else {
+    else if (watching) {
+      const { fen } = session.match.snapshot().game;
+      // The header, the status, the menu, the input with its border and the keys.
+      const taken = 1 + lines + view.commands(input.value).length + 3 + 1;
+      const height = renderer.height - taken;
+      center.update(figured, fen, renderer.width, height, renderer.height);
+    } else {
       log.content = paint(view.transcript());
       drawPanel(full, figured);
     }

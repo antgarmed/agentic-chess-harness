@@ -347,7 +347,8 @@ test("shows a game between two models and takes no moves", async () => {
   await shows("You are watching");
   wait.resolve();
   const frame = await shows("White wins by illegal attempts");
-  expect(frame).toContain("Black: 1 rejected attempt");
+  expect(frame).toContain("★ wins");
+  expect(frame).toMatch(/Rejected +1 /);
 });
 
 test("prints the package name and version", async () => {
@@ -356,4 +357,67 @@ test("prints the package name and version", async () => {
 
   expect(await new Response(cli.stdout).text()).toBe(`agentic-chess-harness ${version}\n`);
   expect(await cli.exited).toBe(0);
+});
+
+test("watches two models in the match center, with Ctrl+T for the transcript", async () => {
+  setup = await createTestRenderer({ width: 90, height: 24 });
+  const model = (name: string) => ({ provider: createDemoProvider(), model: name });
+  mountApp(setup.renderer, {
+    title: "test",
+    newSession: createSessionFactory({
+      models: { white: model("qwen"), black: model("gemma") },
+      maxIllegalAttempts: 3,
+      maxMoves: 2,
+    }),
+  });
+  const center = await shows("No result");
+  for (const text of ["qwen", "gemma", "Last move", "Game", "I am the offline mock", "1. "]) {
+    expect(center).toContain(text);
+  }
+  expect(center).not.toContain("play_move");
+
+  setup.mockInput.pressKey("t", { ctrl: true });
+  await shows("play_move(");
+  // The input still takes what is typed after moving.
+  await send("/new");
+  await shows("play_move(");
+  setup.mockInput.pressKey("t", { ctrl: true });
+  await setup.mockInput.typeText("/");
+  expect(await shows("Leave ACH")).toContain("Last move");
+});
+
+test.each([
+  [79, 24, "play_move(", "╭─Game"],
+  [106, 38, "▀", "play_move("],
+])("shows two models at %ix%i", async (width, height, present, absent) => {
+  setup = await createTestRenderer({ width, height });
+  const model = (name: string) => ({ provider: createDemoProvider(), model: name });
+  mountApp(setup.renderer, {
+    title: "test",
+    newSession: createSessionFactory({
+      models: { white: model("qwen"), black: model("gemma") },
+      maxIllegalAttempts: 3,
+      maxMoves: 1,
+    }),
+  });
+  const frame = await shows("No result");
+  expect(frame).toContain(present);
+  expect(frame).not.toContain(absent);
+});
+
+test("keeps the result in the match center after a copy", async () => {
+  setup = await createTestRenderer({ width: 90, height: 24 });
+  const model = (name: string) => ({ provider: createDemoProvider(), model: name });
+  mountApp(setup.renderer, {
+    title: "test",
+    newSession: createSessionFactory({
+      models: { white: model("qwen"), black: model("gemma") },
+      maxIllegalAttempts: 3,
+      maxMoves: 1,
+    }),
+    copy: () => Promise.resolve("copied"),
+  });
+  await shows("No result");
+  await send("/copy pgn");
+  expect(await shows("PGN copied to the clipboard.")).toContain("No result");
 });
