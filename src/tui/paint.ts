@@ -43,9 +43,11 @@ export function menuText(
 ): StyledText {
   const chunks: TextChunk[] = [];
   const add = (chunk: TextChunk) => chunks.push(...new StyledText([chunk]).chunks);
+  // The descriptions line up two spaces after the longest name.
+  const width = Math.max(0, ...commands.map(({ name }) => name.length)) + 2;
   for (const [index, { name, description }] of commands.entries()) {
     if (index > 0) add(fg(TONES.dim)("\n"));
-    const label = ` ${name.padEnd(9)}`;
+    const label = ` ${name.padEnd(width)}`;
     const about = described ? `${description} ` : "";
     if (index === chosen) add(bg(CHOSEN)(fg("#14161f")(`${label}${about}`)));
     else {

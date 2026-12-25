@@ -69,8 +69,10 @@ export interface GameView {
   handle(event: MatchEvent): void;
   /** Takes in that a failed request is waiting to be sent again, or no longer is. */
   retrying(pending: PendingRetry | undefined): void;
+  /** Takes in what came of a copy, to be shown until the next move or line. */
+  copied(message: string): void;
   /** Acts on a line the user sent: a command or a move. */
-  submit(text: string, actions: Pick<CommandContext, "newGame" | "quit">): void;
+  submit(text: string, actions: Omit<CommandContext, "session">): void;
   /** The lines of the game so far, oldest first. */
   transcript(): readonly Line[];
   /** The commands to offer for what is being typed. */
@@ -93,6 +95,8 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     color === "white" && session.human ? "You" : (session.names[color] ?? SIDE[color]);
   const transcript = createTranscript(name);
   let notice: string | undefined;
+  /** What came of the last copy. It has a line of its own, so it hides no result or error. */
+  let copy: string | undefined;
   const rejections: Record<Color, number> = { white: 0, black: 0 };
   /** When the model was last asked. */
   let askedAt = 0;
@@ -135,7 +139,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     return [`${resultText(outcome, watching)}. Type /new to play again.`, ...models].join("\n");
   }
 
-  function status(): string {
+  function state(): string {
     const { game, thinking, activity, error, paused } = session.match.snapshot();
     if (game.outcome) return summary();
     // One line: a server can answer with a whole HTML page.
@@ -168,6 +172,18 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     return session.human ? "Your move (white)." : "";
   }
 
+  /** Whether the copy needs a line besides the two the state can take. */
+  function crowded(): boolean {
+    const { game, error } = session.match.snapshot();
+    return copy !== undefined && (game.outcome !== undefined || error !== undefined);
+  }
+
+  function status(): string {
+    if (!copy) return state();
+    // Otherwise the state is one line, and the copy goes above it.
+    return `${copy}\n${state()}`;
+  }
+
   function warn(message: string): void {
     warning = message;
     transcript.warn(message);
@@ -189,6 +205,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       transcript.move(event.color, event.move, ply, called);
       // What was said about the previous position no longer applies.
       notice = undefined;
+      copy = undefined;
     } else if (event.type === "comment") {
       transcript.comment(event.color, event.text);
       const text = event.text.trim();
@@ -215,8 +232,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     }
   }
 
-  function submit(text: string, actions: Pick<CommandContext, "newGame" | "quit">): void {
+  function submit(text: string, actions: Omit<CommandContext, "session">): void {
     notice = undefined;
+    copy = undefined;
     const { human } = session;
     const command = findCommand(session, text);
     if (command) command.run({ session, ...actions });
@@ -239,6 +257,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       // The seconds of the next request count from when it goes out.
       if (!pending) askedAt = now();
       retry = pending;
+    },
+    copied(message) {
+      copy = message;
     },
     submit,
     transcript() {
@@ -275,6 +296,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       };
     },
     status,
-    statusHeight: () => (session.human || !session.match.snapshot().game.outcome ? 2 : 3),
+    statusHeight: () =>
+      (session.human || !session.match.snapshot().game.outcome ? 2 : 3) + (crowded() ? 1 : 0),
   };
 }

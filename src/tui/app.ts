@@ -7,6 +7,7 @@ import {
   TextRenderable,
 } from "@opentui/core";
 import { BIG_BOARD, bigBoardText, boardText } from "./board.ts";
+import { systemClipboard, type CopyResult, type CopyText } from "./clipboard.ts";
 import { createMatchCenter, MATCH_CENTER } from "./match-center.ts";
 import { figureLines, menuText, moveRows, paint, sideLine } from "./paint.ts";
 import type { Session } from "./session.ts";
@@ -18,6 +19,8 @@ export interface AppOptions {
   newSession: () => Session;
   /** Shown above the board, such as the model in use. */
   title: string;
+  /** Replaces the clipboard of the system. */
+  copy?: CopyText;
 }
 
 /** Room for the title, the board, two lines of status and the input. */
@@ -42,7 +45,8 @@ const ACCENT = "#7dcfff";
  * Shows games in `renderer` until it is destroyed: the screen and the keyboard. What each game has
  * to say comes from its {@link GameView}.
  */
-export function mountApp(renderer: CliRenderer, { newSession, title }: AppOptions): void {
+export function mountApp(renderer: CliRenderer, options: AppOptions): void {
+  const { newSession, title, copy = systemClipboard(renderer) } = options;
   // Passing `renderer` fails under `exactOptionalPropertyTypes` with OpenTUI 0.9.19.
   const ctx = renderer.root.ctx;
   const screen = new BoxRenderable(ctx, { flexDirection: "column", width: "100%", height: "100%" });
@@ -231,15 +235,16 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     // The cards already count the rejections that follow a result.
     const result = watching && figured.over;
     const said = view.status();
-    status.height = result ? 1 : view.statusHeight();
-    status.content = result ? (said.split("\n")[0] ?? "") : said;
+    // A result keeps its line, below the one of a copy if there is one.
+    const lines = result ? view.statusHeight() - 2 : view.statusHeight();
+    status.height = lines;
+    status.content = result ? said.split("\n").slice(0, lines).join("\n") : said;
     drawMenu(full);
     if (big) drawBoardView(figured);
     else if (watching) {
       const { fen } = session.match.snapshot().game;
       // The header, the status, the menu, the input with its border and the keys.
-      const taken =
-        1 + (result ? 1 : view.statusHeight()) + view.commands(input.value).length + 3 + 1;
+      const taken = 1 + lines + view.commands(input.value).length + 3 + 1;
       const height = renderer.height - taken;
       center.update(figured, fen, renderer.width, height, renderer.height);
     } else {
@@ -267,11 +272,30 @@ export function mountApp(renderer: CliRenderer, { newSession, title }: AppOption
     draw();
   }
 
+  function copyFor(shown: GameView) {
+    return (text: string, what: string): void => {
+      const done = (result: CopyResult) => {
+        // The game it was copied from may have been left, or the program.
+        if (shown !== view || renderer.isDestroyed) return;
+        shown.copied(
+          {
+            copied: `${what} copied to the clipboard.`,
+            terminal: `${what} sent to the terminal's clipboard.`,
+            failed: `Could not copy the ${what} to the clipboard.`,
+          }[result],
+        );
+        draw();
+      };
+      void copy(text).then(done, () => done("failed"));
+    };
+  }
+
   function submit(text: string): void {
     const shown = view;
     let quit = false;
     shown.submit(text, {
       newGame,
+      copy: copyFor(shown),
       quit: () => {
         quit = true;
         renderer.destroy();

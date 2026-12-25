@@ -29,6 +29,8 @@ export interface Session {
    * when the wait ends. There is one listener; a later call replaces it.
    */
   watchRetries(listener: (pending: PendingRetry | undefined) => void): void;
+  /** The game so far in Portable Game Notation, with who played and how it ended. */
+  pgn(): string;
   /** Why the game stopped being saved, if it did. */
   recordingError(): Error | undefined;
 }

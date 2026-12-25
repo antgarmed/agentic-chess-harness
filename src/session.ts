@@ -1,4 +1,11 @@
-import { createGame, createHumanPlayer, createMatch, type Color } from "./core/index.ts";
+import {
+  createGame,
+  createHumanPlayer,
+  createMatch,
+  toPgn,
+  type Color,
+  type PgnPlayer,
+} from "./core/index.ts";
 import {
   createLlmPlayer,
   type ModelProvider,
@@ -44,6 +51,9 @@ export interface SessionSettings {
   retryClock?: Pick<RetryOptions, "now" | "sleep">;
 }
 
+/** The user, as a PGN calls them. */
+const HUMAN: PgnPlayer = { name: "Human" };
+
 /** Wires a new game for each call. */
 export function createSessionFactory(settings: SessionSettings): () => Session {
   const { models, record, maxIllegalAttempts, detailedRejections = true, retryClock } = settings;
@@ -64,7 +74,11 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         }
       : { type: "human" };
 
+  const pgnPlayer = (model: ModelSettings | undefined): PgnPlayer =>
+    model ? { name: model.name ?? model.model, model: model.model, ...effort(model) } : HUMAN;
+
   return () => {
+    const startedAt = new Date();
     const human = createHumanPlayer();
     const game = createGame({
       maxIllegalAttempts: {
@@ -138,6 +152,12 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
       watchRetries: (listener) => {
         onRetry = listener;
       },
+      pgn: () =>
+        toPgn(match.snapshot().game, {
+          white: pgnPlayer(white),
+          black: pgnPlayer(black),
+          startedAt,
+        }),
       recordingError: () => recorder?.failure(),
     };
   };

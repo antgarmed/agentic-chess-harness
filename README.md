@@ -22,12 +22,14 @@ bun run build           # AOT-compiled executable, dist/ach
 
 Type a move in SAN or UCI (`e4`, `Nf3`, `g1f3`, `O-O`, `e8=Q`) and press Enter. Commands:
 
-| Command   | What it does                                |
-| --------- | ------------------------------------------- |
-| `/new`    | start another game                          |
-| `/resign` | give up                                     |
-| `/retry`  | ask the model again after a technical error |
-| `/quit`   | leave (Ctrl+C works too)                    |
+| Command     | What it does                                |
+| ----------- | ------------------------------------------- |
+| `/new`      | start another game                          |
+| `/resign`   | give up                                     |
+| `/retry`    | ask the model again after a technical error |
+| `/copy pgn` | copy the game as PGN, with its details      |
+| `/copy fen` | copy the position as FEN                    |
+| `/quit`     | leave (Ctrl+C works too)                    |
 
 Typing `/` lists the commands of the game: arrows choose one, Enter runs it and Esc closes the list.
 PageUp and PageDown scroll the transcript, which tells the game turn by turn with each `play_move`

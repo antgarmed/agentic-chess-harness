@@ -8,6 +8,8 @@ export interface CommandContext {
   newGame: () => void;
   /** Leaves the program. */
   quit: () => void;
+  /** Puts `text` in the clipboard. `what` is how the user is told about it. */
+  copy: (text: string, what: string) => void;
 }
 
 /** A command that can be typed during a game. */
@@ -47,6 +49,16 @@ const COMMANDS: readonly Command[] = [
     name: "/retry",
     description: "Ask the model again",
     run: ({ session }) => session.match.retry(),
+  },
+  {
+    name: "/copy pgn",
+    description: "Copy the game as PGN",
+    run: ({ session, copy }) => copy(session.pgn(), "PGN"),
+  },
+  {
+    name: "/copy fen",
+    description: "Copy the position as FEN",
+    run: ({ session, copy }) => copy(session.match.snapshot().game.fen, "FEN"),
   },
   { name: "/quit", description: "Leave ACH", run: ({ quit }) => quit() },
 ];
