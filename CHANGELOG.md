@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.2.0...v0.3.0) (2026-12-25)
+
+
+### Features
+
+* **config:** set preserve_reasoning per player ([#63](https://github.com/antgarmed/agentic-chess-harness/issues/63)) ([640753d](https://github.com/antgarmed/agentic-chess-harness/commit/640753d958938d8b04f8d84bc08441db73d8d0ce))
+* show reasoning tokens apart in the terminal UI ([#57](https://github.com/antgarmed/agentic-chess-harness/issues/57)) ([bcbaab5](https://github.com/antgarmed/agentic-chess-harness/commit/bcbaab5e561953b3fde7abbc50deb4ecf4f91201))
+* **tui:** copy the game as PGN or FEN ([#56](https://github.com/antgarmed/agentic-chess-harness/issues/56)) ([80a2f3b](https://github.com/antgarmed/agentic-chess-harness/commit/80a2f3bac387135c0759337aa44abb28026ca030))
+* **tui:** polish the match center and its labels ([#61](https://github.com/antgarmed/agentic-chess-harness/issues/61)) ([7f29e4c](https://github.com/antgarmed/agentic-chess-harness/commit/7f29e4c93ddc31474a8d2c79e0a7112394c6923e))
+* **tui:** show a big board with drawn pieces, with Ctrl+T to change view ([#48](https://github.com/antgarmed/agentic-chess-harness/issues/48)) ([c8397ba](https://github.com/antgarmed/agentic-chess-harness/commit/c8397ba1476d8fdb39edce9d10df9e6139a73767))
+* **tui:** tell the game turn by turn and offer the commands ([#46](https://github.com/antgarmed/agentic-chess-harness/issues/46)) ([15e603f](https://github.com/antgarmed/agentic-chess-harness/commit/15e603f38fc667959a797e27a857b328af67f88c))
+* **tui:** watch two models in a match center ([#50](https://github.com/antgarmed/agentic-chess-harness/issues/50)) ([8469ed3](https://github.com/antgarmed/agentic-chess-harness/commit/8469ed3d11adf1cb74cb9257dcec3f60e3b65777))
+
+
+### Bug Fixes
+
+* **auth:** let only one process remove an abandoned lock ([#42](https://github.com/antgarmed/agentic-chess-harness/issues/42)) ([b87392c](https://github.com/antgarmed/agentic-chess-harness/commit/b87392c72eb1c0f3cc8abb68c9984252a3646928))
+* **core:** document that retry works while paused ([#45](https://github.com/antgarmed/agentic-chess-harness/issues/45)) ([ff8034f](https://github.com/antgarmed/agentic-chess-harness/commit/ff8034ff595e2216088053358358f934a450b241))
+* **core:** keep move numbers apart in the PGN ([#65](https://github.com/antgarmed/agentic-chess-harness/issues/65)) ([ea94e96](https://github.com/antgarmed/agentic-chess-harness/commit/ea94e969ed73f95d5e7fce5b9689fd7b4f386d76))
+* **tui:** show nobody thinking once a game between two models has paused ([#60](https://github.com/antgarmed/agentic-chess-harness/issues/60)) ([3d9d731](https://github.com/antgarmed/agentic-chess-harness/commit/3d9d7315950fab25d7eb7a931b53073d7498de75))
+
 ## [0.2.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.1.0...v0.2.0) (2026-12-25)
 
 
