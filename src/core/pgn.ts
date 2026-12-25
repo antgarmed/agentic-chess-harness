@@ -54,9 +54,26 @@ export function toPgn(game: GameSnapshot, { white, black, startedAt }: PgnDetail
   for (const { san } of game.history) chess.move(san);
   const ending = outcome && comment(outcome);
   if (ending) chess.setComment(ending);
-  const text = `${chess.pgn({ maxWidth: 80 }).trim()}\n`;
-  // Without moves, chess.js leaves out the blank line that ends the tags.
-  return game.history.length > 0 ? text : text.replace(/\n *([^\n]*\n)$/, "\n\n$1");
+  // One line per tag and a last one with all the moves. chess.js can wrap that one itself, but it
+  // then glues a move number to the move before it when a final comment does not fit.
+  const lines = chess.pgn().trim().split("\n");
+  const movetext = lines.pop()!;
+  return `${lines.filter(Boolean).join("\n")}\n\n${wrap(movetext, 80)}\n`;
+}
+
+/** Breaks movetext into lines of at most `width`, never between a move number and its move. */
+function wrap(movetext: string, width: number): string {
+  const lines: string[] = [];
+  let line = "";
+  for (const token of movetext.match(/(?:\d+\. )?\S+/g) ?? []) {
+    if (line && line.length + 1 + token.length > width) {
+      lines.push(line);
+      line = token;
+    } else {
+      line = line ? `${line} ${token}` : token;
+    }
+  }
+  return [...lines, line].join("\n");
 }
 
 function playerTags(side: "White" | "Black", player: PgnPlayer): [string, string | undefined][] {
