@@ -33,6 +33,9 @@ Typing `/` lists the commands of the game: arrows choose one, Enter runs it and 
 PageUp and PageDown scroll the transcript, which tells the game turn by turn with each `play_move`
 call. The borders and the figures beside the board need a terminal of 72x24 or more.
 
+Against a model, a terminal of 96x28 or more shows a big board with drawn pieces, the moves and the
+last comment, and Ctrl+T changes between it and the transcript.
+
 When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
 the server reports them.
 
