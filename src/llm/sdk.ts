@@ -45,8 +45,14 @@ export interface SdkAdapter extends ConnectionOptions {
   ): LanguageModelV4;
   /** Kept out of every error message. */
   apiKey?: string | undefined;
+  /** A credential that changes over time, kept out of error messages like `apiKey`. */
+  secret?(): string | undefined;
   /** Creates the inspector of one answer. */
   inspector(): Inspector;
+  /** Options of the SDK package for every tool. */
+  toolOptions?: SharedV4ProviderOptions;
+  /** Names a refused request better than its HTTP status does, when the server says more. */
+  httpError?(status: number, body: string): ProviderError | undefined;
   /** Options of the SDK package for requests to a model. */
   providerOptions?(request: ModelRequest): SharedV4ProviderOptions | undefined;
   /** Leaves out earlier answers with nothing in them, for servers that refuse them. */
@@ -84,7 +90,10 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
   const send: Fetch = adapter.fetch ?? fetch;
   // A server may echo the credentials in an error, which would end up on screen.
   const redact = (text: string) =>
-    adapter.apiKey ? text.replaceAll(adapter.apiKey, "[redacted]") : text;
+    [adapter.apiKey, adapter.secret?.()].reduce<string>(
+      (clean, secret) => (secret ? clean.replaceAll(secret, "[redacted]") : clean),
+      text,
+    );
 
   return {
     async complete(request, signal, onProgress) {
@@ -101,6 +110,7 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
       const fail = (error: ProviderError) => {
         failure = new ProviderError(error.code, redact(error.message).slice(0, 320), {
           cause: error.cause,
+          permanent: error.permanent,
         });
         return failure;
       };
@@ -124,10 +134,13 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
           const json = response.headers.get("content-type")?.includes("application/json");
           if (!response.ok || json || !response.body) whole = await response.text();
         } catch (thrown) {
+          // A `fetch` that prepares the request, such as with a token, says itself what failed.
+          if (thrown instanceof ProviderError) throw (failure = thrown);
           throw unreachable(url, thrown);
         }
         if (!response.ok) {
-          failure = httpError(response.status, redact(whole ?? ""));
+          const body = redact(whole ?? "");
+          failure = adapter.httpError?.(response.status, body) ?? httpError(response.status, body);
           throw failure;
         }
         const inspector = adapter.inspector();
@@ -166,6 +179,7 @@ export function createSdkProvider(adapter: SdkAdapter): ModelProvider {
               name: tool.name,
               description: tool.description,
               inputSchema: tool.parameters,
+              ...(adapter.toolOptions && { providerOptions: adapter.toolOptions }),
             })),
           }),
           ...(providerOptions && { providerOptions }),
