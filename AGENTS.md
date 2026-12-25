@@ -64,6 +64,9 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for the structure, labels and mileston
 
 ## Commits and pull requests
 
+Every pull request has an associated issue, linked in its description as
+[CONTRIBUTING.md](CONTRIBUTING.md#pull-requests) says.
+
 If you credit an AI agent, use only a `Co-Authored-By` commit trailer.
 
 release-please owns the version in `package.json`, `.release-please-manifest.json` and
