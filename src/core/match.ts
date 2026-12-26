@@ -15,6 +15,8 @@ export interface MatchSnapshot {
    * and {@link Match.retry} still gives a failed one again.
    */
   readonly paused?: true;
+  /** The side whose player has a message of the user still to answer. */
+  readonly replying?: Color;
   /** Technical error that paused the match. `retry` resumes it. */
   readonly error?: Error;
 }
@@ -35,8 +37,12 @@ export type MatchEvent =
     }
   /** A player reported what it is doing, even if it is the same as before. */
   | { type: "activity"; color: Color; activity: Activity }
-  /** A player said something to the user. */
-  | { type: "comment"; color: Color; text: string }
+  /** The user said something to the player of `color`. */
+  | { type: "message"; color: Color; text: string }
+  /** A message got no answer. The game goes on. */
+  | { type: "reply_error"; color: Color; error: Error }
+  /** A player said something to the user. `replyTo` is the message it answers, if it answers one. */
+  | { type: "comment"; color: Color; text: string; replyTo?: string }
   /** A player failed after its move. The move stands and the match goes on. */
   | { type: "late_error"; color: Color; error: Error };
 
@@ -57,6 +63,11 @@ export interface Match {
   resume(): void;
   /** Ends the game for `color` and aborts the running turn. */
   resign(color: Color): void;
+  /**
+   * Sends a message of the user to the player of `color`, at any moment, also once the game is over.
+   * The answer arrives as a `comment` event. Returns whether that player can be talked to.
+   */
+  say(color: Color, text: string): boolean;
   /** Cancels the running turn and drops the match. A cancelled match has no result. */
   dispose(): void;
   /** The current state. */
@@ -97,6 +108,8 @@ export function createMatch(
   let started = false;
   let disposed = false;
   let paused = false;
+  const unanswered: Record<Color, number> = { white: 0, black: 0 };
+  const conversation = new AbortController();
 
   function emit(event: MatchEvent): void {
     // A copy, so a listener can subscribe or unsubscribe during the event.
@@ -248,6 +261,33 @@ export function createMatch(
       disposed = true;
       listeners.clear();
       cancelTurn();
+      conversation.abort();
+    },
+
+    say(color, text) {
+      const player = players[color];
+      if (disposed || !player.reply) return false;
+      unanswered[color] += 1;
+      // Announced before the player is asked, so that a record has the message first.
+      emit({ type: "message", color, text });
+      const answered = (event: MatchEvent) => {
+        unanswered[color] -= 1;
+        if (disposed) return;
+        emit(event);
+        emit({ type: "update" });
+      };
+      const failed = (error: Error) => answered({ type: "reply_error", color, error });
+      void Promise.resolve()
+        .then(() => player.reply?.(text, () => game.snapshot(), conversation.signal))
+        .then(
+          (reply) =>
+            reply?.trim()
+              ? answered({ type: "comment", color, text: reply, replyTo: text })
+              : failed(new Error("The player did not answer")),
+          (reason: unknown) => failed(toError(reason)),
+        );
+      emit({ type: "update" });
+      return true;
     },
 
     snapshot() {
@@ -259,6 +299,8 @@ export function createMatch(
             thinking: running.color,
             ...(running.activity && { activity: running.activity }),
           }),
+        ...(unanswered.black > 0 && { replying: "black" as const }),
+        ...(unanswered.white > 0 && { replying: "white" as const }),
         ...(paused && snapshot.status !== "finished" && { paused }),
         ...(error && { error }),
       };

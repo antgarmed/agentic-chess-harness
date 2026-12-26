@@ -21,8 +21,9 @@ function answer({ messages }: ModelRequest): ModelResponse {
   const last = messages.at(-1);
   const data =
     last?.role === "user" || last?.role === "tool"
-      ? (JSON.parse(last.content) as { status?: string; fen?: string })
+      ? (JSON.parse(last.content) as { type?: string; status?: string; fen?: string })
       : {};
+  if (data.type === "chat") return { text: "I am the offline mock. I only play.", toolCalls: [] };
   if (data.status === "accepted" || data.fen === undefined) {
     return { text: "I am the offline mock. Your move.", toolCalls: [] };
   }

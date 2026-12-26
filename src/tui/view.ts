@@ -4,6 +4,7 @@ import {
   findCommand,
   helpText,
   matchingCommands,
+  readTyped,
   type Command,
   type CommandContext,
 } from "./commands.ts";
@@ -40,8 +41,8 @@ export interface Figures {
   move: number;
   /** The accepted moves in standard notation, oldest first. */
   moves: readonly string[];
-  /** The last thing a model said. */
-  comment?: { name: string; text: string };
+  /** The last thing a model said, after what the user asked if it was an answer. */
+  comment?: { name: string; text: string; asked?: string };
   /** The remarks of the models, oldest first. */
   remarks: readonly Remark[];
   /** Whether no new turn will be given until the game is resumed. */
@@ -71,8 +72,10 @@ export interface GameView {
   retrying(pending: PendingRetry | undefined): void;
   /** Takes in what came of a copy, to be shown until the next move or line. */
   copied(message: string): void;
-  /** Acts on a line the user sent: a command or a move. */
-  submit(text: string, actions: Omit<CommandContext, "session">): void;
+  /** Acts on a line the user sent: a command, a move or a message to the model. */
+  submit(text: string, actions: Omit<CommandContext, "session" | "explain">): void;
+  /** What Enter will do with `typed`, to say it before. Empty when there is no doubt. */
+  hint(typed: string): string;
   /** The lines of the game so far, oldest first. */
   transcript(): readonly Line[];
   /** The commands to offer for what is being typed. */
@@ -145,10 +148,16 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     if (notice) return notice;
     if (paused && !thinking) return "Paused. Type /resume to go on.";
     // The side of a model that is at work, never the user's.
-    const model = thinking === "black" || !session.human ? thinking : undefined;
+    const { replying } = session.match.snapshot();
+    const model = thinking === "black" || !session.human ? thinking : replying;
     if (model && retry) {
       const left = Math.max(0, Math.ceil((retry.at - now()) / 1000));
       return `Retrying in ${left} s…\n${retry.error.message.replace(/\s+/g, " ")}`;
+    }
+    if (replying) {
+      const then = thinking === replying && game.turn === replying ? ", then moves" : "";
+      const move = game.turn !== replying ? "Your move (white). " : "";
+      return `${move}${name(replying)} is replying${then}…`;
     }
     if (model) {
       // Two models are told apart by their names, as on the rest of the screen.
@@ -205,11 +214,21 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       // What was said about the previous position no longer applies.
       notice = undefined;
       copy = undefined;
+    } else if (event.type === "message") {
+      transcript.said(event.text);
+      comment = { name: name(event.color), text: "…", asked: event.text };
+    } else if (event.type === "reply_error") {
+      if (comment?.asked !== undefined) comment = undefined;
+      warn(`No reply: ${event.error.message}`);
     } else if (event.type === "comment") {
       transcript.comment(event.color, event.text);
       const text = event.text.trim();
       if (text) {
-        comment = { name: name(event.color), text };
+        comment = {
+          name: name(event.color),
+          text,
+          ...(event.replyTo !== undefined && { asked: event.replyTo }),
+        };
         remark(event.color, `“${text}”`);
       }
     } else if (event.type === "rejected" && (event.color === "black" || !session.human)) {
@@ -232,12 +251,20 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     }
   }
 
-  function submit(text: string, actions: Omit<CommandContext, "session">): void {
+  function submit(text: string, actions: Omit<CommandContext, "session" | "explain">): void {
     notice = undefined;
     copy = undefined;
     const { human } = session;
+    const typed = readTyped(text);
+    if (human && typed.type === "message") {
+      if (!session.match.say("black", typed.text)) notice = "This player cannot be talked to.";
+      return;
+    }
     const command = findCommand(session, text);
-    if (command) command.run({ session, ...actions });
+    const explain = (message: string) => {
+      notice = message;
+    };
+    if (command) command.run({ session, explain, ...actions });
     else if (text.startsWith("/")) notice = `Unknown command: ${text}. ${help}`;
     else if (!human) notice = `You are watching. ${help}`;
     else if (!session.match.snapshot().game.outcome) {
@@ -262,6 +289,12 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       copy = message;
     },
     submit,
+    hint(typed) {
+      const text = typed.trim();
+      if (!session.human || !text) return "";
+      const { type } = readTyped(text);
+      return type === "command" ? "" : type === "move" ? "Enter: move" : "Enter: send message";
+    },
     transcript() {
       checkSaving();
       return transcript.lines();

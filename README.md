@@ -20,12 +20,19 @@ bun run start           # against the model in your configuration
 bun run build           # AOT-compiled executable, dist/ach
 ```
 
-Type a move in SAN or UCI (`e4`, `Nf3`, `g1f3`, `O-O`, `e8=Q`) and press Enter. Commands:
+Type a move in SAN or UCI (`e4`, `Nf3`, `g1f3`, `O-O`, `e8=Q`) and press Enter.
+
+Against a model you can also write to it, in the same box and at any moment, also after the game.
+What is written as a move is played, and so is a single word with a digit, as a mistyped move;
+anything else is a message. The border of the box says what Enter will do. Messages and answers stay
+in the conversation, so they are sent again, and billed, on every later request. The model answers
+one message at a time, and after its turn if it is taking one. Commands:
 
 | Command     | What it does                                |
 | ----------- | ------------------------------------------- |
 | `/new`      | start another game                          |
 | `/resign`   | give up                                     |
+| `/say`      | send text to the model, such as `/say e4`   |
 | `/retry`    | ask the model again after a technical error |
 | `/copy pgn` | copy the game as PGN, with its details      |
 | `/copy fen` | copy the position as FEN                    |
@@ -115,7 +122,7 @@ saved with its name.
 
 Each line has a `type` and a `time`: `game_started` (with the format version, `v`), `model_request`
 (only the messages that are new), `model_response`, `model_error`, `move_played`, `move_rejected`,
-`comment` and `game_finished`. A file without `game_finished` is a game that was left unfinished.
+`chat` (what you wrote to a model), `comment` and `game_finished`. A file without `game_finished` is a game that was left unfinished.
 
 If a file can't be written, the game goes on and the screen says so.
 

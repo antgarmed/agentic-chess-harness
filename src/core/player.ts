@@ -32,4 +32,16 @@ export interface Player {
    * match; after it, the move stands. Calls on an expired turn have no effect.
    */
   takeTurn(turn: Turn, signal: AbortSignal): Promise<void>;
+  /**
+   * Answers a message from the user, without playing. Only players that can talk have it. It never
+   * changes the game, and a player takes care of not doing it while it takes a turn.
+   *
+   * @param game - The game as it is when called, which can be later than when the message was sent.
+   * @returns What it says, or `undefined` if it says nothing.
+   */
+  reply?(
+    message: string,
+    game: () => GameSnapshot,
+    signal: AbortSignal,
+  ): Promise<string | undefined>;
 }

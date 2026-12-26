@@ -19,6 +19,8 @@ export interface Transcript {
   move(color: Color, move: PlayedMove, ply: number, called: boolean): void;
   /** A refused attempt of a model, with what it sent and whether it got the legal moves. */
   rejected(color: Color, rejection: Rejected, input?: string, listed?: boolean): void;
+  /** What the user said to the model. */
+  said(text: string): void;
   /** What a model said. Blank text is left out. */
   comment(color: Color, text: string): void;
   /** Something about the program rather than the game. */
@@ -55,6 +57,10 @@ export function createTranscript(name: (color: Color) => string): Transcript {
     ];
   }
 
+  /** Whether `entry` is the header of a message of the user. */
+  const headed = (entry: Turn | Line | undefined) =>
+    entry !== undefined && !("color" in entry) && entry[1]?.text === "You";
+
   return {
     move(color, { san }, ply, called) {
       const turn = turnOf(color);
@@ -73,6 +79,14 @@ export function createTranscript(name: (color: Color) => string): Transcript {
         { text: `✗ ${reason}`, tone: "bad" },
       ]);
     },
+    said(text) {
+      entries.push([
+        { text: "● ", tone: "you" },
+        { text: "You", tone: "you", bold: true },
+      ]);
+      entries.push([{ text: `  ${text}` }]);
+      current = undefined;
+    },
     comment(color, text) {
       // Some models pad what they say with line breaks. The game file keeps it as it was sent.
       const said = text.trim();
@@ -84,7 +98,8 @@ export function createTranscript(name: (color: Color) => string): Transcript {
     },
     lines() {
       return entries.flatMap((entry, index) => [
-        ...(index > 0 ? [[]] : []),
+        // A message of the user stays under its header.
+        ...(index > 0 && !headed(entries[index - 1]) ? [[]] : []),
         ...("color" in entry ? [header(entry), ...entry.lines] : [entry]),
       ]);
     },

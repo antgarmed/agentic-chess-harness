@@ -32,7 +32,7 @@ describe("game view", () => {
   test("names only the commands of the game", () => {
     const { session, view, send } = open(createMockProvider([]));
     expect(view.help).toBe(
-      "Type a move (e4, Nf3, O-O). Commands: /new /resign /retry /copy pgn /copy fen /quit",
+      "Type a move (e4, Nf3, O-O) or a message. Commands: /new /resign /say /retry /copy pgn /copy fen /quit",
     );
     send("/pause");
     expect(view.status()).toBe(`Unknown command: /pause. ${view.help}`);
