@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, jest, setSystemTime, test } from "bun:test";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { version } from "../../package.json";
 import {
   createDemoProvider,
@@ -8,6 +11,7 @@ import {
   type ModelProvider,
   type ModelResponse,
 } from "../../src/llm/index.ts";
+import { openSavedGame } from "../../src/record/index.ts";
 import { createSessionFactory } from "../../src/session.ts";
 import { mountApp, RENDERER_OPTIONS } from "../../src/tui/app.ts";
 
@@ -86,6 +90,35 @@ describe("app", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test("shows what happened before a game was resumed", async () => {
+    setup = await createTestRenderer({ width: 90, height: 24, ...RENDERER_OPTIONS });
+    const directory = mkdtempSync(join(tmpdir(), "ach-"));
+    const settings = {
+      models: { black: { provider: createDemoProvider(), model: "m" } },
+      maxIllegalAttempts: 3,
+      record: { directory, version: "0" },
+    };
+    const first = createSessionFactory(settings)();
+    first.match.start();
+    first.human?.submit("e4");
+    await Bun.sleep(5);
+    first.match.dispose();
+    first.close?.();
+
+    const [file = ""] = readdirSync(directory);
+    const resume = openSavedGame(directory, file);
+    mountApp(setup.renderer, {
+      title: "test",
+      newSession: createSessionFactory({ ...settings, resume }),
+    });
+    const frame = await shows("I am the offline mock");
+    expect(frame).toContain("You  1. e4");
+    expect(frame).toContain("m  1... ");
+    expect(frame).toContain("Your move (white).");
+    setup.renderer.destroy();
+    rmSync(directory, { recursive: true });
   });
 
   test("plays a turn against the offline mock and starts over", async () => {

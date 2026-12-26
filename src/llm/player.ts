@@ -35,6 +35,13 @@ export interface LlmPlayerOptions {
   goal?: Goal;
   /** Who the model is told that reads its comments. Its opponent by default. */
   audience?: Audience;
+  /** The conversation of a game that is resumed, with a result for each tool call. */
+  history?: {
+    /** Every message so far, the rules first. */
+    messages: readonly Message[];
+    /** Moves that had been played when the model was last told of a turn. */
+    announced?: number;
+  };
 }
 
 /** Requests made to get an answer to a message from a model that keeps calling tools. */
@@ -50,15 +57,22 @@ const MAX_REPLY_REQUESTS = 3;
  */
 export function createLlmPlayer(options: LlmPlayerOptions): Player {
   const { provider, model, reasoningEffort, detailedRejections = true, audience, goal } = options;
-  const { legalMovesOnRejection = true } = options;
-  const messages: Message[] = [];
+  const { legalMovesOnRejection = true, history } = options;
+  const messages: Message[] = [...(history?.messages ?? [])];
   /** History length of the last announced turn, so that a retry does not announce it again. */
-  let announced: number | undefined;
+  let announced = history?.announced;
   /** Where the current turn begins in `messages`. A retry does not move it. */
-  let turnStart = 0;
+  let turnStart = Math.max(
+    0,
+    messages.findLastIndex((message) => isOfType(message, "turn")),
+  );
 
   /** Whether the last turn ended without saying it was complete. */
   let unfinished = false;
+  // In a resumed game, a message of the user can have followed the turn that was left.
+  if (messages.findLastIndex((message) => isOfType(message, "chat")) > turnStart) {
+    announced = undefined;
+  }
   /** The request in progress and those waiting for it. */
   let busy: Promise<void> | undefined;
 
@@ -184,6 +198,12 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
     takeTurn: (turn, signal) => alone(() => takeTurn(turn, signal)),
     reply: (text, game, signal) => alone(() => reply(text, game, signal)),
   };
+}
+
+function isOfType(message: Message, type: string): boolean {
+  return (
+    message.role === "user" && (JSON.parse(message.content) as { type?: string }).type === type
+  );
 }
 
 /** Runs one call. Calls that cannot be read count as an attempt, like an illegal move. */

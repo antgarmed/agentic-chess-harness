@@ -135,9 +135,20 @@ saved with its name.
 
 Each line has a `type` and a `time`: `game_started` (with the format version, `v`), `model_request`
 (only the messages that are new), `model_response`, `model_error`, `move_played`, `move_rejected`,
-`chat` (what you wrote to a model), `comment` and `game_finished`. A file without `game_finished` is a game that was left unfinished.
+`chat` (what you wrote to a model), `comment`, `game_resumed` and `game_finished`. A file without `game_finished` is a game that was left unfinished.
 
 If a file can't be written, the game goes on and the screen says so.
+
+### Resuming a game
+
+`ach --resume <id>` goes on with an unfinished game, where `<id>` is the name of its file without
+`.jsonl`. The position, the conversation of each model, the attempts used in the turn and the token
+counts come back, and the game goes on in the same file with a `game_resumed` line. The settings are
+the ones the game was played with. Only the address of each provider, its key and its timeout are read
+from your configuration, by the name of the provider. A model whose turn it is plays at once, except
+between two models, where the game comes back paused until `/resume`.
+
+While a game is open, a `.lock` file beside it keeps a second `ach` from resuming it.
 
 ## Configuration
 
@@ -233,7 +244,7 @@ the game.
 ## Limitations
 
 - Sides and players are chosen at start; restart to change them.
-- A saved game can't be resumed, and there is no PGN export yet.
+- There is no PGN export to a file yet.
 - The model has one tool, `play_move`. It cannot query the board yet.
 - The whole conversation is sent on every request, so local servers need a context large enough
   for a full game (Ollama's default may be too small).

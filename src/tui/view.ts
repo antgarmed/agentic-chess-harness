@@ -209,11 +209,12 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     }
   }
 
-  function handle(event: MatchEvent): void {
+  /** @param ply - Of a move that was played before the game was resumed. */
+  function handle(event: MatchEvent, ply?: number): void {
     if (event.type === "move") {
-      const ply = session.match.snapshot().game.history.length;
+      const at = ply ?? session.match.snapshot().game.history.length;
       const called = event.color !== user;
-      transcript.move(event.color, event.move, ply, called);
+      transcript.move(event.color, event.move, at, called);
       // What was said about the previous position no longer applies.
       notice = undefined;
       copy = undefined;
@@ -272,9 +273,14 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     }
   }
 
+  let replayed = 0;
+  for (const event of session.past ?? []) {
+    handle(event, event.type === "move" ? ++replayed : undefined);
+  }
+
   return {
     help,
-    handle,
+    handle: (event) => handle(event),
     retrying(pending) {
       // The seconds of the next request count from when it goes out.
       if (!pending) askedAt = now();

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 import type { Color, Match, MatchEvent } from "../core/index.ts";
 import { ProviderError, type ModelProvider } from "../llm/index.ts";
 import { type GameHeader, type GameLine, LOG_VERSION } from "./format.ts";
+import type { SavedGame } from "./load.ts";
+import { lockGame } from "./lock.ts";
 
 /** Where and what to record. */
 export interface RecorderOptions {
@@ -11,13 +13,16 @@ export interface RecorderOptions {
   directory: string;
   /** What identifies the game. It goes in the first line. */
   header: GameHeader;
+  /** Goes on with this file instead of starting one. `header` then only gives the version. */
+  resume?: Pick<SavedGame, "path" | "size" | "release">;
 }
 
 /**
  * Writes one game to a JSONL file, each line as it happens.
  *
  * The file is created with the first accepted move or the first request to the model, so a game
- * that is left untouched leaves nothing. Recording never fails the game: after the first write
+ * that is left untouched leaves nothing. It is claimed with a lock until {@link GameRecorder.close}
+ * or the end of the process. Recording never fails the game: after the first write
  * error it stops, so that the file has no gaps, and {@link GameRecorder.failure} tells why.
  */
 export interface GameRecorder {
@@ -25,22 +30,28 @@ export interface GameRecorder {
    * Records what goes through `provider`. A request holds only the messages that are new since the
    * previous one, so call this once for each conversation. Its lines carry `color`, to tell the
    * sides apart.
+   *
+   * @param recorded - Messages of a resumed conversation that are already in the file.
    */
-  provider(provider: ModelProvider, color: Color): ModelProvider;
+  provider(provider: ModelProvider, color: Color, recorded?: number): ModelProvider;
   /** Records the moves, rejections, messages, comments and result of `match`. Call it before it starts. */
   watch(match: Match): void;
   /** The error that stopped the recording, if any. */
   failure(): Error | undefined;
+  /** Gives the file up, once nothing more will be recorded. */
+  close(): void;
 }
 
 /** Creates the recorder of one game. Nothing is written yet. */
-export function createGameRecorder({ directory, header }: RecorderOptions): GameRecorder {
+export function createGameRecorder(options: RecorderOptions): GameRecorder {
+  const { directory, header, resume } = options;
   const started = new Date().toISOString();
   // Windows does not allow colons in file names.
   const stamp = started.replace(/\.\d+Z$/, "Z").replaceAll(":", "-");
-  const path = join(directory, `${stamp}-${randomUUID().slice(0, 4)}.jsonl`);
+  const path = resume?.path ?? join(directory, `${stamp}-${randomUUID().slice(0, 4)}.jsonl`);
+  let release = resume?.release;
   /** Lines held back until there is something worth a file. */
-  let pending: string[] | undefined = [];
+  let pending: string[] | undefined = resume ? undefined : [];
   let failure: Error | undefined;
 
   function write({ type, ...data }: GameLine, time = new Date().toISOString()): void {
@@ -51,6 +62,7 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
         pending.push(line);
         if (type !== "move_played" && type !== "model_request") return;
         mkdirSync(directory, { recursive: true, mode: 0o700 });
+        release = lockGame(path);
         appendFileSync(path, pending.join(""), { mode: 0o600 });
         pending = undefined;
       } else {
@@ -62,23 +74,32 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
   }
 
   const { version, fen, white, black, maxMoves } = header;
-  write(
-    {
-      type: "game_started",
-      v: LOG_VERSION,
-      version,
-      fen,
-      white,
-      black,
-      ...(maxMoves !== undefined && { maxMoves }),
-    },
-    started,
-  );
+  if (resume) {
+    try {
+      // A line cut off when the program was stopped would break the one that follows.
+      truncateSync(path, resume.size);
+    } catch (thrown) {
+      failure = thrown instanceof Error ? thrown : new Error(String(thrown));
+    }
+    write({ type: "game_resumed", version });
+  } else {
+    write(
+      {
+        type: "game_started",
+        v: LOG_VERSION,
+        version,
+        fen,
+        white,
+        black,
+        ...(maxMoves !== undefined && { maxMoves }),
+      },
+      started,
+    );
+  }
 
   return {
-    provider(provider, color) {
-      /** Messages of the conversation already in the file. */
-      let recorded = 0;
+    provider(provider, color, recorded = 0) {
+      // From here on, `recorded` counts the messages of the conversation already in the file.
 
       return {
         async complete(request, signal, onProgress) {
@@ -164,5 +185,6 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
     },
 
     failure: () => failure,
+    close: () => release?.(),
   };
 }
