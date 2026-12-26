@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.3.0...v0.4.0) (2026-12-26)
+
+
+### Features
+
+* chat with the model during a game ([#76](https://github.com/antgarmed/agentic-chess-harness/issues/76)) ([c484fca](https://github.com/antgarmed/agentic-chess-harness/commit/c484fca6941d067891d68ac3c37a644cfa2c1011))
+* choose the opponent and the side from the command line ([#84](https://github.com/antgarmed/agentic-chess-harness/issues/84)) ([07977a3](https://github.com/antgarmed/agentic-chess-harness/commit/07977a3559f49f06a77bdcb27b5b6ceefeb0653d))
+* **llm:** let each model player have its own goal ([#67](https://github.com/antgarmed/agentic-chess-harness/issues/67)) ([c9c351d](https://github.com/antgarmed/agentic-chess-harness/commit/c9c351de97b82bf93c92a96f95554e8a67304b03))
+* **llm:** optionally list the legal moves after a rejection ([#71](https://github.com/antgarmed/agentic-chess-harness/issues/71)) ([f757446](https://github.com/antgarmed/agentic-chess-harness/commit/f75744666bdaf03374753ab5088039f653ac9710))
+* **tui:** scroll the game panel, mark a loss and enlarge the transcript board ([#74](https://github.com/antgarmed/agentic-chess-harness/issues/74)) ([d077ebf](https://github.com/antgarmed/agentic-chess-harness/commit/d077ebf420a053bdb84eff0d88bf43c3710b6b3c))
+* **tui:** show the whole conversation beside the big board ([#78](https://github.com/antgarmed/agentic-chess-harness/issues/78)) ([987d6e4](https://github.com/antgarmed/agentic-chess-harness/commit/987d6e46388c1a560e304ce80a153a0ccdf61e77))
+
 ## [0.3.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.2.0...v0.3.0) (2026-12-25)
 
 
