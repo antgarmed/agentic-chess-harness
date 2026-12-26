@@ -26,6 +26,8 @@ export interface ModelSettings {
   model: string;
   /** How much the model is asked to reason. The server decides when absent. */
   reasoningEffort?: string;
+  /** Whether a rejection lists the legal moves to this model. Off by default. */
+  legalMovesOnRejection?: boolean;
   /** What identifies the connection in saved games. Never credentials. */
   connection?: Readonly<Record<string, unknown>>;
 }
@@ -71,6 +73,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
           provider: model.connection,
           maxIllegalAttempts,
           detailedRejections,
+          legalMovesOnRejection: model.legalMovesOnRejection ?? false,
         }
       : { type: "human" };
 
@@ -131,6 +134,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         model: settings.model,
         ...effort(settings),
         detailedRejections,
+        legalMovesOnRejection: settings.legalMovesOnRejection ?? false,
         ...(versus && { audience: "spectators" }),
       });
     }

@@ -157,7 +157,14 @@ max_illegal_move_attempts_per_turn = 3
 [game.feedback]
 # On a rejection, draw the board for the model and repeat its move, if one could be read.
 # detailed_rejections = true
+# On a rejection, list the legal moves to the model.
+# legal_moves_on_rejection = false
 ```
+
+`legal_moves_on_rejection = true` adds every legal move of the position, in alphabetical order, to
+what a model is told when its move is rejected or missing. It does not rank or evaluate them: the
+model still chooses. It can also go in `[defaults]` or in a player, where it wins over
+`[game.feedback]`, so two players can differ only in this. Saved games record it.
 
 With `preserve_reasoning = "turn"`, the default, the reasoning goes back to the model while its turn
 lasts, refused moves included, and is left out from the next turn on. Saved games keep it in full

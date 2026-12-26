@@ -121,6 +121,16 @@ export function createGame(options: GameOptions = {}): Game {
 }
 
 /**
+ * Every legal move of a position in SAN, in alphabetical order, so that the order says nothing about
+ * which is better.
+ *
+ * @throws {@link Error} If `fen` is not a valid position.
+ */
+export function legalMoves(fen: string): string[] {
+  return new Chess(fen).moves().sort();
+}
+
+/**
  * Accepts any spelling of a legal move whose intent is unequivocal, and nothing else: a hint that is
  * wrong, two possible moves or surrounding text are rejected. Only the legal moves are considered.
  * The permissive parser of chess.js is avoided on purpose: it finds moves inside free text and

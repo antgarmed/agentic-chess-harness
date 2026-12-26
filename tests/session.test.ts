@@ -60,3 +60,19 @@ test("plays two models against each other until the move limit", async () => {
     "the people watching",
   );
 });
+
+test.each([true, false])("lists legal moves (%p) to the model player", async (listed) => {
+  const call = { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e4"}' }] };
+  const provider = createMockProvider([call]);
+  const session = createSessionFactory({
+    models: { black: { provider, model: "m", legalMovesOnRejection: listed } },
+    maxIllegalAttempts: 3,
+  })();
+  session.match.start();
+  session.human?.submit("e4");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const rejection = provider.requests[1]?.messages.at(-1) as { content: string };
+  expect("legal_moves" in (JSON.parse(rejection.content) as object)).toBe(listed);
+  session.match.dispose();
+});

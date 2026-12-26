@@ -1,4 +1,4 @@
-import type { Color, GameSnapshot, MoveResult } from "../core/index.ts";
+import { type Color, type GameSnapshot, legalMoves, type MoveResult } from "../core/index.ts";
 import type { ToolDefinition } from "./provider.ts";
 
 /** The only tool of the model. */
@@ -40,12 +40,13 @@ export function turnMessage(snapshot: GameSnapshot): string {
 
 /**
  * Reminds the model that a reply without a move does not play. With `detailed`, it also draws the
- * board.
+ * board, and with `listMoves`, it lists the legal moves.
  */
 export function noticeMessage(
   snapshot: GameSnapshot,
   attemptsLeft?: number,
   detailed = false,
+  listMoves = false,
 ): string {
   return JSON.stringify({
     type: "notice",
@@ -53,17 +54,20 @@ export function noticeMessage(
     ...(attemptsLeft !== undefined && { attempts_left: attemptsLeft }),
     fen: snapshot.fen,
     ...(detailed && { board: asciiBoard(snapshot.fen) }),
+    ...(listMoves && { legal_moves: legalMoves(snapshot.fen) }),
   });
 }
 
 /**
  * Result of a tool call. A rejection repeats the position so the model can correct itself. With
- * `detail`, it also repeats the refused move, if one could be read, and draws the board.
+ * `detail`, it also repeats the refused move, if one could be read, and draws the board. With
+ * `listMoves`, a rejected attempt lists the legal moves.
  */
 export function toolResult(
   result: MoveResult | { status: "rejected"; reason: string; attemptsLeft?: number },
   snapshot: GameSnapshot,
   detail?: { move?: string },
+  listMoves = false,
 ): string {
   if (result.status === "accepted") {
     // Without saying so, a model may call the tool again instead of closing its turn.
@@ -81,6 +85,8 @@ export function toolResult(
     ...(result.attemptsLeft !== undefined && { attempts_left: result.attemptsLeft }),
     fen: snapshot.fen,
     ...(detail && { board: asciiBoard(snapshot.fen) }),
+    // After the turn has ended, the moves of the position are the opponent's.
+    ...(listMoves && result.reason !== "turn_over" && { legal_moves: legalMoves(snapshot.fen) }),
   });
 }
 

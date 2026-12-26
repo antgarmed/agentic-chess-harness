@@ -24,7 +24,12 @@ const call = (args: string, id = "c", name = "play_move"): ModelResponse => ({
 const move = (san: string, id?: string) => call(JSON.stringify({ move: san }), id);
 
 /** A human plays white against the scripted model, up to the model's first answer. */
-async function setup(script: ScriptStep[], fen?: string, detailedRejections?: boolean) {
+async function setup(
+  script: ScriptStep[],
+  fen?: string,
+  detailedRejections?: boolean,
+  legalMovesOnRejection?: boolean,
+) {
   const provider = createMockProvider(script);
   const human = createHumanPlayer();
   const match = createMatch(createGame({ maxIllegalAttempts: { black: 3 }, ...(fen && { fen }) }), {
@@ -33,6 +38,7 @@ async function setup(script: ScriptStep[], fen?: string, detailedRejections?: bo
       provider,
       model: "m",
       ...(detailedRejections !== undefined && { detailedRejections }),
+      ...(legalMovesOnRejection !== undefined && { legalMovesOnRejection }),
     }),
   });
   const events: MatchEvent[] = [];
@@ -198,6 +204,27 @@ describe("conversation", () => {
     expect(roles(sent)).toBe("system user assistant tool tool user");
     expect(content(sent[4])).toMatchObject({ reason: "turn_over" });
     expect(match.snapshot().game.history).toHaveLength(4);
+  });
+});
+
+describe("legal moves on rejection", () => {
+  const rejected = [move("Ke4", "1"), say("Hm."), move("c5", "2"), say("Done.")];
+  const listed = (provider: Awaited<ReturnType<typeof setup>>["provider"], request: number) =>
+    content(provider.requests[request]?.messages.at(-1))["legal_moves"] as string[] | undefined;
+
+  test("are not listed by default", async () => {
+    const { provider } = await setup([...rejected]);
+    expect(listed(provider, 1)).toBeUndefined();
+  });
+
+  test("are listed in order after an illegal move and a reply without one", async () => {
+    const { provider } = await setup([...rejected], undefined, false, true);
+    const moves = listed(provider, 1) ?? [];
+    expect(moves).toHaveLength(20);
+    expect(moves).toEqual(moves.toSorted());
+    expect(moves).toContain("Nf6");
+    // The reply without a move gets a notice.
+    expect(listed(provider, 2)).toEqual(moves);
   });
 });
 
