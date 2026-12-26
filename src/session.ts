@@ -8,6 +8,7 @@ import {
 } from "./core/index.ts";
 import {
   createLlmPlayer,
+  type Goal,
   type ModelProvider,
   type PendingRetry,
   type RetryOptions,
@@ -28,6 +29,8 @@ export interface ModelSettings {
   reasoningEffort?: string;
   /** Whether a rejection lists the legal moves to this model. On by default. */
   legalMovesOnRejection?: boolean;
+  /** What the model is told it is playing for. */
+  goal?: Goal;
   /** What identifies the connection in saved games. Never credentials. */
   connection?: Readonly<Record<string, unknown>>;
 }
@@ -70,6 +73,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
           ...(model.name !== undefined && { name: model.name }),
           model: model.model,
           ...effort(model),
+          ...(model.goal !== undefined && { goal: model.goal }),
           provider: model.connection,
           maxIllegalAttempts,
           detailedRejections,
@@ -135,6 +139,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         ...effort(settings),
         detailedRejections,
         legalMovesOnRejection: settings.legalMovesOnRejection ?? true,
+        ...(settings.goal !== undefined && { goal: settings.goal }),
         ...(versus && { audience: "spectators" }),
       });
     }

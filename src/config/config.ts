@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Color } from "../core/index.ts";
-import type { ReasoningRetention } from "../llm/index.ts";
+import { type Goal, GOALS, type ReasoningRetention } from "../llm/index.ts";
 
 /** Settings of one connection to a model. */
 export type ProviderConfig = {
@@ -48,6 +48,8 @@ export interface PlayerConfig {
   reasoningEffort?: string;
   /** Whether a rejection lists the legal moves to that model. */
   legalMovesOnRejection: boolean;
+  /** What that model is told it is playing for. */
+  goal?: Goal;
 }
 
 /** Settings that hold for any game. */
@@ -70,6 +72,8 @@ export interface Config extends Rules {
   reasoningEffort?: string;
   /** Whether a rejection lists the legal moves to that model. */
   legalMovesOnRejection: boolean;
+  /** What that model is told it is playing for. */
+  goal?: Goal;
   /** Only in a {@link MatchConfig}. */
   match?: never;
 }
@@ -99,6 +103,8 @@ model = "qwen3:8b"
 # How much the model reasons, such as "low" or "high". Each model takes its own levels; without it,
 # the server decides.
 # reasoning_effort = "high"
+# What the model is told it plays for: "play" or "win". Without it, it is told neither.
+# goal = "win"
 
 [providers.local]
 type = "openai-compatible"
@@ -250,6 +256,7 @@ export function parseConfig(
       "reasoning_effort",
       "preserve_reasoning",
       "legal_moves_on_rejection",
+      "goal",
     ]);
     const connection = withRetention(
       entry,
@@ -257,12 +264,14 @@ export function parseConfig(
       readProvider(providers(), requiredString(entry, "provider", section)),
     );
     const effort = readEffort(entry, section, connection);
+    const goal = readGoal(entry, section);
     return {
       name: key,
       provider: connection,
       model: requiredString(entry, "model", section),
       legalMovesOnRejection: readFlag(entry, section, "legal_moves_on_rejection") ?? listMoves,
       ...(effort !== undefined && { reasoningEffort: effort }),
+      ...(goal !== undefined && { goal }),
     };
   };
 
@@ -280,6 +289,7 @@ export function parseConfig(
     "reasoning_effort",
     "preserve_reasoning",
     "legal_moves_on_rejection",
+    "goal",
   ]);
   const provider = withRetention(
     defaults,
@@ -287,6 +297,7 @@ export function parseConfig(
     readProvider(providers(), requiredString(defaults, "provider", "[defaults]")),
   );
   const reasoningEffort = readEffort(defaults, "[defaults]", provider);
+  const goal = readGoal(defaults, "[defaults]");
   return {
     ...shared,
     provider,
@@ -294,6 +305,7 @@ export function parseConfig(
     legalMovesOnRejection:
       readFlag(defaults, "[defaults]", "legal_moves_on_rejection") ?? listMoves,
     ...(reasoningEffort !== undefined && { reasoningEffort }),
+    ...(goal !== undefined && { goal }),
   };
 }
 
@@ -402,6 +414,18 @@ function readRetention(from: Table, section: string): ReasoningRetention | undef
 function withRetention(from: Table, section: string, provider: ProviderConfig): ProviderConfig {
   const preserveReasoning = readRetention(from, section);
   return preserveReasoning === undefined ? provider : { ...provider, preserveReasoning };
+}
+
+/** Reads the `goal` of a section. */
+function readGoal(from: Table, section: string): Goal | undefined {
+  const value = from["goal"];
+  if (value === undefined) return undefined;
+  const goal = GOALS.find((known) => known === value);
+  if (goal === undefined) {
+    const known = GOALS.map((name) => `"${name}"`).join(" or ");
+    throw new ConfigError(`${section} "goal" must be ${known}`);
+  }
+  return goal;
 }
 
 /** Reads the `reasoning_effort` of a section, for a model of `provider`. */

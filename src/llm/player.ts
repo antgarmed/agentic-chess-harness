@@ -1,6 +1,7 @@
 import type { MoveResult, Player, Turn } from "../core/index.ts";
 import {
   type Audience,
+  type Goal,
   noticeMessage,
   PLAY_MOVE,
   systemPrompt,
@@ -21,6 +22,8 @@ export interface LlmPlayerOptions {
   detailedRejections?: boolean;
   /** Whether a rejection lists the legal moves. On by default. */
   legalMovesOnRejection?: boolean;
+  /** What the model is told it is playing for. It is told nothing when absent. */
+  goal?: Goal;
   /** Who the model is told that reads its comments. Its opponent by default. */
   audience?: Audience;
 }
@@ -31,7 +34,7 @@ export interface LlmPlayerOptions {
  * be asked forever.
  */
 export function createLlmPlayer(options: LlmPlayerOptions): Player {
-  const { provider, model, reasoningEffort, detailedRejections = true, audience } = options;
+  const { provider, model, reasoningEffort, detailedRejections = true, audience, goal } = options;
   const { legalMovesOnRejection = true } = options;
   const messages: Message[] = [];
   /** History length of the last announced turn, so that a retry does not announce it again. */
@@ -43,7 +46,7 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
     async takeTurn(turn, signal) {
       const start = turn.snapshot;
       if (messages.length === 0) {
-        messages.push({ role: "system", content: systemPrompt(start.turn, audience) });
+        messages.push({ role: "system", content: systemPrompt(start.turn, audience, goal) });
       }
       if (announced !== start.history.length) {
         announced = start.history.length;

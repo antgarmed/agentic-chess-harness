@@ -196,6 +196,25 @@ model = "big"
     );
   });
 
+  test("can each have a goal, or none", () => {
+    const own = text.replace('model = "small"', 'model = "small"\ngoal = "win"');
+    const { match } = parseConfig(own, { white: "a", black: "b" });
+    expect(match.white.goal).toBe("win");
+    expect(match.black.goal).toBeUndefined();
+  });
+
+  test("reads the goal of [defaults]", () => {
+    const own = EXAMPLE_CONFIG.replace('# goal = "win"', 'goal = "play"');
+    expect(parseConfig(own).goal).toBe("play");
+  });
+
+  test("refuses an unknown goal", () => {
+    const own = text.replace('model = "small"', 'model = "small"\ngoal = "draw"');
+    expect(() => parseConfig(own, { white: "a", black: "b" })).toThrow(
+      '[players.a] "goal" must be "play" or "win"',
+    );
+  });
+
   test("names the player that is missing", () => {
     expect(() => parseConfig(text, { white: "a", black: "c" })).toThrow("[players.c]");
   });
