@@ -22,6 +22,7 @@ import { openSavedGame, ResumeError, type SavedGame } from "./record/index.ts";
 import { isMock, savedPlayer } from "./resume.ts";
 import { createSessionFactory, type ModelSettings } from "./session.ts";
 import { mountApp, RENDERER_OPTIONS, type AppOptions } from "./tui/app.ts";
+import type { Session } from "./tui/session.ts";
 
 /** Next to the configuration file. */
 const GAMES = join(dirname(defaultConfigPath()), "games");
@@ -164,6 +165,13 @@ async function resumedOptions(saved: SavedGame): Promise<AppOptions> {
   };
 }
 
+/** Says how to go on with the game that is left, if it can be. */
+function sayHowToResume(session: Session): void {
+  const id = session.resumeId?.();
+  // Printed on exit, once the terminal shows its normal screen again.
+  if (id) process.once("exit", () => console.log(`Resume this game with:\nach --resume ${id}`));
+}
+
 /** Plays one move in memory, to prove that a build can draw and play. */
 async function check(): Promise<void> {
   const setup = await createTestRenderer({ width: 90, height: 24 });
@@ -239,7 +247,7 @@ async function main(args: string[]): Promise<number> {
       console.error("ach needs an interactive terminal");
       return 1;
     }
-    mountApp(await createCliRenderer(RENDERER_OPTIONS), options);
+    mountApp(await createCliRenderer(RENDERER_OPTIONS), { ...options, onLeave: sayHowToResume });
   }
   return 0;
 }

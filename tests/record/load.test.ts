@@ -209,6 +209,22 @@ describe("resuming a game", () => {
       expect(() => void JSON.parse(line)).not.toThrow();
   });
 
+  test("has an id to resume it with only while it is saved and unfinished", async () => {
+    const session = open(black(silent));
+    expect(session.resumeId?.()).toBeUndefined();
+    session.human?.submit("e4");
+    expect(`${session.resumeId?.()}.jsonl`).toBe(file());
+    session.match.resign("white");
+    expect(session.resumeId?.()).toBeUndefined();
+    leave(session);
+
+    const unsaved = open(black(silent), { record: { directory: import.meta.path, version: "1" } });
+    unsaved.human?.submit("e4");
+    await settle();
+    expect(unsaved.resumeId?.()).toBeUndefined();
+    leave(unsaved);
+  });
+
   test("is refused while the game is open, and allowed once it is left", () => {
     const session = open(black(silent));
     session.human?.submit("e4");
