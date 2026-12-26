@@ -12,10 +12,12 @@ import {
   type ModelProvider,
   type PendingRetry,
   type RetryOptions,
+  type TokenUsage,
   withRetries,
+  withUsage,
 } from "./llm/index.ts";
-import { createGameRecorder } from "./record/index.ts";
-import type { Session, TokenUsage } from "./tui/session.ts";
+import { createGameRecorder, type PlayerEntry } from "./record/index.ts";
+import type { Session } from "./tui/session.ts";
 
 /** A model that plays one side. */
 export interface ModelSettings {
@@ -66,7 +68,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
   const versus = white !== undefined && black !== undefined;
   const effort = (model: ModelSettings) =>
     model.reasoningEffort === undefined ? {} : { reasoningEffort: model.reasoningEffort };
-  const describe = (model: ModelSettings | undefined) =>
+  const describe = (model: ModelSettings | undefined): PlayerEntry =>
     model
       ? {
           type: "llm",
@@ -74,7 +76,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
           model: model.model,
           ...effort(model),
           ...(model.goal !== undefined && { goal: model.goal }),
-          provider: model.connection,
+          ...(model.connection !== undefined && { provider: model.connection }),
           maxIllegalAttempts,
           detailedRejections,
           legalMovesOnRejection: model.legalMovesOnRejection ?? true,
@@ -116,23 +118,9 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         recorder ? recorder.provider(settings.provider, color) : settings.provider,
         { ...retryClock, onRetry: (pending) => onRetry?.(pending) },
       );
-      const provider: ModelProvider = {
-        async complete(request, signal, onProgress) {
-          const response = await connection.complete(request, signal, onProgress);
-          if (response.usage) {
-            const spent = usage[color]?.reasoningTokens;
-            const { reasoningTokens } = response.usage;
-            usage[color] = {
-              ...((spent ?? reasoningTokens) !== undefined && {
-                reasoningTokens: (spent ?? 0) + (reasoningTokens ?? 0),
-              }),
-              inputTokens: (usage[color]?.inputTokens ?? 0) + response.usage.inputTokens,
-              outputTokens: (usage[color]?.outputTokens ?? 0) + response.usage.outputTokens,
-            };
-          }
-          return response;
-        },
-      };
+      const provider = withUsage(connection, (total) => {
+        usage[color] = total;
+      });
       return createLlmPlayer({
         provider,
         model: settings.model,

@@ -1,15 +1,5 @@
 import type { Color, HumanPlayer, Match } from "../core/index.ts";
-import type { PendingRetry } from "../llm/index.ts";
-
-/** Tokens spent by one model in a game, as far as the provider reports them. */
-export interface TokenUsage {
-  /** Tokens sent, the whole conversation each time. */
-  inputTokens: number;
-  /** Tokens received. */
-  outputTokens: number;
-  /** The part of those spent reasoning, as far as the provider reports it. */
-  reasoningTokens?: number;
-}
+import type { PendingRetry, TokenUsage } from "../llm/index.ts";
 
 /**
  * One game ready to be shown: the user plays white against a model that plays black, or watches two
