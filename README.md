@@ -130,6 +130,8 @@ model = "qwen3:8b"
 # How much the model reasons, such as "low" or "high". Each model takes its own levels; without it,
 # the server decides.
 # reasoning_effort = "high"
+# What the model is told it plays for: "play" or "win". Without it, it is told neither.
+# goal = "win"
 
 [providers.local]
 type = "openai-compatible"
@@ -166,6 +168,11 @@ with any value, and record the value each side played with.
 `preserve_reasoning` can also go in `[defaults]` or in a player, next to `model`, where it wins over
 the provider's. Two players can then share a provider and differ only in this. With the `openai`
 provider, `"game"` also asks OpenAI to use the reasoning of earlier turns.
+
+`goal`, in `[defaults]` or in a player, says what the model plays for. It adds one sentence to the
+system prompt: `"play"` adds "Your goal is to play chess." and `"win"` adds "Your goal is to win the
+game." The rules of the game stay the same, and without `goal` nothing is added. Saved games record
+it.
 
 `reasoning_effort`, next to `model`, is sent as `reasoning_effort` to an `openai-compatible` server, and as the
 thinking level to `google`, which takes `"minimal"`, `"low"`, `"medium"`, `"high"` or `"xhigh"`.

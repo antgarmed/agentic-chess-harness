@@ -62,7 +62,7 @@ const chatGpt = () => createChatGpt({ store: new CredentialStore(CREDENTIALS) })
 async function modelSettings(
   player: Omit<PlayerConfig, "name"> & { name?: string },
 ): Promise<ModelSettings> {
-  const { name, provider, model, reasoningEffort } = player;
+  const { name, provider, model, reasoningEffort, goal } = player;
   // The name of the key's variable is left out: it says nothing about the game.
   const { apiKeyEnv: _, ...connection } = provider;
   let accessToken: (() => Promise<string>) | undefined;
@@ -77,6 +77,7 @@ async function modelSettings(
     provider: createConfiguredProvider(provider, readApiKey(player), accessToken),
     model,
     ...(reasoningEffort !== undefined && { reasoningEffort }),
+    ...(goal !== undefined && { goal }),
     connection,
   };
 }

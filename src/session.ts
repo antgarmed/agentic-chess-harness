@@ -8,6 +8,7 @@ import {
 } from "./core/index.ts";
 import {
   createLlmPlayer,
+  type Goal,
   type ModelProvider,
   type PendingRetry,
   type RetryOptions,
@@ -26,6 +27,8 @@ export interface ModelSettings {
   model: string;
   /** How much the model is asked to reason. The server decides when absent. */
   reasoningEffort?: string;
+  /** What the model is told it is playing for. */
+  goal?: Goal;
   /** What identifies the connection in saved games. Never credentials. */
   connection?: Readonly<Record<string, unknown>>;
 }
@@ -68,6 +71,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
           ...(model.name !== undefined && { name: model.name }),
           model: model.model,
           ...effort(model),
+          ...(model.goal !== undefined && { goal: model.goal }),
           provider: model.connection,
           maxIllegalAttempts,
           detailedRejections,
@@ -131,6 +135,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         model: settings.model,
         ...effort(settings),
         detailedRejections,
+        ...(settings.goal !== undefined && { goal: settings.goal }),
         ...(versus && { audience: "spectators" }),
       });
     }
