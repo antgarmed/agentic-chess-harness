@@ -2,14 +2,13 @@ import type { Color, HumanPlayer, Match } from "../core/index.ts";
 import type { PendingRetry, TokenUsage } from "../llm/index.ts";
 
 /**
- * One game ready to be shown: the user plays white against a model that plays black, or watches two
- * models.
+ * One game ready to be shown: the user plays one side against a model, or watches two models.
  */
 export interface Session {
   /** Not started yet. */
   match: Match;
-  /** The white player of the match. Absent when two models play. */
-  human?: HumanPlayer;
+  /** The player of the user and its side. Absent when two models play. */
+  human?: HumanPlayer & { readonly color: Color };
   /** How the model of each side is called: its player name, or else the model. */
   names: Partial<Record<Color, string>>;
   /** Tokens spent so far by a side, or `undefined` if none were reported. */

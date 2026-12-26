@@ -6,6 +6,8 @@ import {
   ConfigError,
   EXAMPLE_CONFIG,
   loadConfig,
+  type Config,
+  type MatchConfig,
   parseConfig,
   readApiKey,
 } from "../../src/config/index.ts";
@@ -18,6 +20,9 @@ model = "m"
 type = "openai-compatible"
 base_url = "http://localhost/v1"
 `;
+
+/** A file read for a game between its players `a` and `b`. */
+const between = (text: string) => parseConfig(text, { white: "a", black: "b" }) as MatchConfig;
 
 describe("parse", () => {
   test("reads the example", () => {
@@ -169,7 +174,7 @@ model = "big"
   });
 
   test("needs no [defaults] when both sides are players", () => {
-    const config = parseConfig(text.replace(/\[defaults\][^[]*/, ""), { white: "a", black: "b" });
+    const config = between(text.replace(/\[defaults\][^[]*/, ""));
     expect(config.match.white.model).toBe("small");
     expect(config.provider).toBeUndefined();
   });
@@ -184,7 +189,7 @@ model = "big"
     const own = text
       .replace("[providers.local]", '[providers.local]\npreserve_reasoning = "off"')
       .replace('model = "small"', 'model = "small"\npreserve_reasoning = "game"');
-    const { match } = parseConfig(own, { white: "a", black: "b" });
+    const { match } = between(own);
     expect(match.white.provider.preserveReasoning).toBe("game");
     expect(match.black.provider.preserveReasoning).toBe("off");
   });
@@ -198,7 +203,7 @@ model = "big"
 
   test("can each have a goal, or none", () => {
     const own = text.replace('model = "small"', 'model = "small"\ngoal = "win"');
-    const { match } = parseConfig(own, { white: "a", black: "b" });
+    const { match } = between(own);
     expect(match.white.goal).toBe("win");
     expect(match.black.goal).toBeUndefined();
   });
@@ -216,7 +221,7 @@ model = "big"
   });
 
   test("names the player that is missing", () => {
-    expect(() => parseConfig(text, { white: "a", black: "c" })).toThrow("[players.c]");
+    expect(() => parseConfig(text, { white: "a", black: "c" })).toThrow('No player is called "c"');
   });
 });
 
@@ -257,10 +262,56 @@ legal_moves_on_rejection = true
 [game.feedback]
 legal_moves_on_rejection = false
 `;
-  const { match } = parseConfig(players, { white: "a", black: "b" });
+  const { match } = between(players);
   expect(match.white.legalMovesOnRejection).toBe(false);
   expect(match.black.legalMovesOnRejection).toBe(true);
   expect(() => parseConfig(`${base}[game.feedback]\nlegal_moves_on_rejection = "yes"`)).toThrow(
     /legal_moves_on_rejection/,
   );
+});
+
+describe("choosing the opponent and the side", () => {
+  const text = `[defaults]
+provider = "p"
+model = "default"
+[providers.p]
+type = "openai-compatible"
+base_url = "http://localhost:1/v1"
+[players.luna]
+provider = "p"
+model = "luna-model"
+[players.glm]
+provider = "p"
+model = "glm-model"
+`;
+
+  test.each([
+    [{ black: "luna" }, "luna-model", undefined],
+    [{ white: "human", black: "luna" }, "luna-model", undefined],
+    [{ white: "luna" }, "luna-model", "black"],
+    [{ white: "luna", black: "human" }, "luna-model", "black"],
+    [{ black: "human" }, "default", "black"],
+    [{ white: "human" }, "default", undefined],
+  ] as const)("reads %j", (sides, model, userColor) => {
+    const config = parseConfig(text, sides);
+    expect(config).toMatchObject({ model });
+    expect((config as Config).userColor).toBe(userColor);
+    expect(config.match).toBeUndefined();
+  });
+
+  test("does not need [defaults] to play against a player", () => {
+    const own = text.replace(/\[defaults\][^[]*/, "");
+    expect(parseConfig(own, { white: "luna" })).toMatchObject({ name: "luna", userColor: "black" });
+  });
+
+  test("lists the players when there is none with that name", () => {
+    expect(() => parseConfig(text, { black: "lnua" })).toThrow(
+      'No player is called "lnua". Players: luna, glm',
+    );
+  });
+
+  test("reserves human for the user", () => {
+    const own = `${text}[players.human]\nprovider = "p"\nmodel = "m"\n`;
+    expect(() => parseConfig(own)).toThrow('"human"');
+  });
 });
