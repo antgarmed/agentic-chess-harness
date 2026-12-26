@@ -141,7 +141,7 @@ max_illegal_move_attempts_per_turn = 3
 # detailed_rejections = true
 # On a rejection, list the legal moves to the model. It can also be set in [defaults] or in one of
 # the [players], which wins over this one.
-# legal_moves_on_rejection = false
+# legal_moves_on_rejection = true
 `;
 
 /** `~/.ach/config.toml`. */
@@ -228,7 +228,7 @@ export function parseConfig(
     throw new ConfigError('[game.feedback] "detailed_rejections" must be true or false');
   }
 
-  const listMoves = readFlag(feedback, "[game.feedback]", "legal_moves_on_rejection") ?? false;
+  const listMoves = readFlag(feedback, "[game.feedback]", "legal_moves_on_rejection") ?? true;
 
   const shared: Rules = {
     maxIllegalAttempts: positiveInteger(

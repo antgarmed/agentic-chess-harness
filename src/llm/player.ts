@@ -19,7 +19,7 @@ export interface LlmPlayerOptions {
   reasoningEffort?: string;
   /** Whether a rejection repeats the refused move and draws the board. On by default. */
   detailedRejections?: boolean;
-  /** Whether a rejection lists the legal moves. Off by default. */
+  /** Whether a rejection lists the legal moves. On by default. */
   legalMovesOnRejection?: boolean;
   /** Who the model is told that reads its comments. Its opponent by default. */
   audience?: Audience;
@@ -32,7 +32,7 @@ export interface LlmPlayerOptions {
  */
 export function createLlmPlayer(options: LlmPlayerOptions): Player {
   const { provider, model, reasoningEffort, detailedRejections = true, audience } = options;
-  const { legalMovesOnRejection = false } = options;
+  const { legalMovesOnRejection = true } = options;
   const messages: Message[] = [];
   /** History length of the last announced turn, so that a retry does not announce it again. */
   let announced: number | undefined;

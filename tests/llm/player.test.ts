@@ -130,6 +130,7 @@ describe("conversation", () => {
       move: "e4",
       fen: expect.stringContaining(" b "),
       board: expect.stringContaining("a b c d e f g h"),
+      legal_moves: expect.arrayContaining(["e5", "Nf6"]),
     });
     expect(match.snapshot().game.history).toHaveLength(2);
   });
@@ -212,8 +213,13 @@ describe("legal moves on rejection", () => {
   const listed = (provider: Awaited<ReturnType<typeof setup>>["provider"], request: number) =>
     content(provider.requests[request]?.messages.at(-1))["legal_moves"] as string[] | undefined;
 
-  test("are not listed by default", async () => {
+  test("are listed by default", async () => {
     const { provider } = await setup([...rejected]);
+    expect(listed(provider, 1)).toHaveLength(20);
+  });
+
+  test("are not listed when turned off", async () => {
+    const { provider } = await setup([...rejected], undefined, undefined, false);
     expect(listed(provider, 1)).toBeUndefined();
   });
 

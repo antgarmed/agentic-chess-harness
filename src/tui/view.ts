@@ -217,8 +217,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     } else if (event.type === "rejected" && (event.color === "black" || !session.human)) {
       rejections[event.color] += 1;
       attemptsLeft = event.rejection.attemptsLeft;
-      transcript.rejected(event.color, event.rejection, event.input);
-      const { call, reason } = attemptText(event.rejection, event.input);
+      const listed = session.listsLegalMoves(event.color);
+      transcript.rejected(event.color, event.rejection, event.input, listed);
+      const { call, reason } = attemptText(event.rejection, event.input, listed);
       remark(event.color, `✗ ${call === undefined ? "" : `${call}, `}${reason}`, true);
     } else if (event.type === "activity" && event.activity === "waiting") {
       askedAt = now();
