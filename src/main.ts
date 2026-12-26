@@ -17,7 +17,7 @@ import type { Color } from "./core/index.ts";
 import { createConfiguredProvider } from "./connect.ts";
 import { createDemoProvider } from "./llm/index.ts";
 import { createSessionFactory, type ModelSettings } from "./session.ts";
-import { mountApp, type AppOptions } from "./tui/app.ts";
+import { mountApp, RENDERER_OPTIONS, type AppOptions } from "./tui/app.ts";
 
 /** Next to the configuration file. */
 const GAMES = join(dirname(defaultConfigPath()), "games");
@@ -173,7 +173,7 @@ async function main(args: string[]): Promise<number> {
       console.error("ach needs an interactive terminal");
       return 1;
     }
-    mountApp(await createCliRenderer({ exitOnCtrlC: true }), options);
+    mountApp(await createCliRenderer(RENDERER_OPTIONS), options);
   }
   return 0;
 }

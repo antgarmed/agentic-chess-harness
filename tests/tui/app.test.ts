@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, jest, setSystemTime, test } from "bun:test";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import { version } from "../../package.json";
 import {
@@ -9,7 +9,7 @@ import {
   type ModelResponse,
 } from "../../src/llm/index.ts";
 import { createSessionFactory } from "../../src/session.ts";
-import { mountApp } from "../../src/tui/app.ts";
+import { mountApp, RENDERER_OPTIONS } from "../../src/tui/app.ts";
 
 let setup: TestRendererSetup;
 afterEach(() => setup.dispose());
@@ -20,7 +20,7 @@ async function open(
   height = 24,
   retryClock?: Parameters<typeof createSessionFactory>[0]["retryClock"],
 ) {
-  setup = await createTestRenderer({ width, height });
+  setup = await createTestRenderer({ width, height, ...RENDERER_OPTIONS });
   mountApp(setup.renderer, {
     title: "test",
     newSession: createSessionFactory({
@@ -53,6 +53,39 @@ describe("app", () => {
     await send("e4");
     const frame = await shows("I am the offline mock");
     expect(frame.split("no longer being saved")).toHaveLength(2);
+  });
+
+  test("clears the input on a first Ctrl+C and leaves only on a second one", async () => {
+    await open(createDemoProvider());
+    await shows("Your move");
+    await setup.mockInput.typeText("Qh5");
+    setup.mockInput.pressCtrlC();
+    const frame = await shows("Press Ctrl+C again to exit");
+    expect(frame).not.toContain("Qh5");
+    expect(setup.renderer.isDestroyed).toBe(false);
+
+    setup.mockInput.pressCtrlC();
+    await Bun.sleep(0);
+    expect(setup.renderer.isDestroyed).toBe(true);
+  });
+
+  test("forgets a first Ctrl+C after 2 seconds, or once something else is typed", async () => {
+    await open(createDemoProvider(), 80, 20);
+    await shows("Your move");
+    setup.mockInput.pressCtrlC();
+    await shows("Press Ctrl+C again to exit");
+    await setup.mockInput.typeText("e");
+    await setup.waitForFrame((frame) => !frame.includes("again to exit"));
+
+    jest.useFakeTimers();
+    try {
+      setup.mockInput.pressCtrlC();
+      jest.advanceTimersByTime(2000);
+      setup.mockInput.pressCtrlC();
+      expect(setup.renderer.isDestroyed).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("plays a turn against the offline mock and starts over", async () => {
@@ -404,7 +437,7 @@ test.each([
   [79, 24, "play_move(", "╭─Game"],
   [106, 38, "▀", "play_move("],
 ])("shows two models at %ix%i", async (width, height, present, absent) => {
-  setup = await createTestRenderer({ width, height });
+  setup = await createTestRenderer({ width, height, ...RENDERER_OPTIONS });
   const model = (name: string) => ({ provider: createDemoProvider(), model: name });
   mountApp(setup.renderer, {
     title: "test",
@@ -442,7 +475,7 @@ test.each([
   [80, 24, 7],
   [80, 24, undefined],
 ])("shows the reasoning tokens of both sides at %ix%i (%p)", async (width, height, reasoning) => {
-  setup = await createTestRenderer({ width, height });
+  setup = await createTestRenderer({ width, height, ...RENDERER_OPTIONS });
   const usage = {
     inputTokens: 3,
     outputTokens: 9,
@@ -529,7 +562,7 @@ test.each([
   [135, 42, false],
   [136, 41, false],
 ])("draws the pieces beside the transcript at %ix%i: %p", async (width, height, drawn) => {
-  setup = await createTestRenderer({ width, height });
+  setup = await createTestRenderer({ width, height, ...RENDERER_OPTIONS });
   const model = (name: string) => ({ provider: createDemoProvider(), model: name });
   mountApp(setup.renderer, {
     title: "test",

@@ -36,7 +36,7 @@ one message at a time, and after its turn if it is taking one. Commands:
 | `/retry`    | ask the model again after a technical error |
 | `/copy pgn` | copy the game as PGN, with its details      |
 | `/copy fen` | copy the position as FEN                    |
-| `/quit`     | leave (Ctrl+C works too)                    |
+| `/quit`     | leave (Ctrl+C twice works too)              |
 
 Typing `/` lists the commands of the game: arrows choose one, Enter runs it and Esc closes the list.
 PageUp and PageDown scroll the transcript, which tells the game turn by turn with each `play_move`

@@ -33,6 +33,8 @@ const FULL_HEIGHT = 24;
 /** The big board takes its own size, a title, two names and a column of 36 beside it. */
 const BOARD_VIEW_WIDTH = 96;
 const BOARD_VIEW_HEIGHT = BIG_BOARD.height + 3;
+/** How long a first Ctrl+C waits for the second one. */
+const QUIT_WINDOW_MS = 2000;
 /** Moves in sight beside the big board; the rest are a scroll away. */
 const MOVE_ROWS = 4;
 
@@ -42,6 +44,12 @@ const PANEL_FRAME = 4;
 const TRANSCRIPT_WIDTH = 72;
 const BORDER = "#3b4261";
 const ACCENT = "#7dcfff";
+
+/**
+ * What the renderer given to {@link mountApp} has to be created with: the app handles Ctrl+C itself,
+ * so that one press never leaves it.
+ */
+export const RENDERER_OPTIONS = { exitOnCtrlC: false } as const;
 
 /**
  * Shows games in `renderer` until it is destroyed: the screen and the keyboard. What each game has
@@ -275,11 +283,13 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     // On the border, so that it takes no row.
     prompt.title = full ? view.hint(input.value) : "";
     prompt.paddingLeft = full ? 1 : 0;
-    keys.visible = full;
+    // A pending exit is said even where the keys do not fit.
+    keys.visible = full || quitting !== undefined;
     const others = [...(fits ? ["Ctrl+T view"] : []), "Ctrl+C quit"].join(" · ");
     const scroll = `PgUp/PgDn scroll · ${others}`;
     // The column beside the big board can be too narrow to name every key.
     keys.content = big && scroll.length > renderer.width - BIG_BOARD.width - 2 ? others : scroll;
+    if (quitting !== undefined) keys.content = "Press Ctrl+C again to exit";
     // The whole help does not fit beside the big board.
     input.placeholder = big ? "Move, message or / for commands" : view.help;
     const figured = view.figures();
@@ -358,6 +368,15 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     if (!quit && shown === view) draw();
   }
 
+  /** Set from a first Ctrl+C until it expires or another key follows. */
+  let quitting: ReturnType<typeof setTimeout> | undefined;
+
+  function disarm(): void {
+    clearTimeout(quitting);
+    quitting = undefined;
+    draw();
+  }
+
   input.on(InputRenderableEvents.INPUT, () => {
     chosen = 0;
     draw();
@@ -371,6 +390,15 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   });
   renderer.on("resize", draw);
   renderer.keyInput.on("keypress", (key) => {
+    if (key.ctrl && key.name === "c") {
+      if (quitting !== undefined) return renderer.destroy();
+      quitting = setTimeout(disarm, QUIT_WINDOW_MS);
+      input.value = "";
+      chosen = 0;
+      draw();
+      return;
+    }
+    if (quitting !== undefined) disarm();
     if (key.ctrl && key.name === "t") {
       if (!boardFits()) return;
       wanted = wanted === "board" ? "transcript" : "board";
@@ -398,6 +426,7 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   }, 1000);
   renderer.once("destroy", () => {
     clearInterval(clock);
+    clearTimeout(quitting);
     session.match.dispose();
   });
   input.focus();
