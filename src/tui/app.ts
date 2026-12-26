@@ -6,7 +6,7 @@ import {
   ScrollBoxRenderable,
   TextRenderable,
 } from "@opentui/core";
-import { BIG_BOARD, bigBoardText, boardText } from "./board.ts";
+import { BIG_BOARD, bigBoardText, boardText, SMALL_BOARD } from "./board.ts";
 import { systemClipboard, type CopyResult, type CopyText } from "./clipboard.ts";
 import { createMatchCenter, MATCH_CENTER } from "./match-center.ts";
 import { figureLines, menuText, moveRows, paint, sideLine } from "./paint.ts";
@@ -36,8 +36,10 @@ const BOARD_VIEW_HEIGHT = BIG_BOARD.height + 3;
 /** Lines of the last comment beside the big board. */
 const COMMENT_LINES = 4;
 
-/** The panel beside the board: its border and a space on each side around the 27 of the board. */
-const PANEL_WIDTH = 31;
+/** What the panel takes besides its board: its border and a space on each side. */
+const PANEL_FRAME = 4;
+/** The panel draws the big board only if it leaves this many columns to the transcript. */
+const TRANSCRIPT_WIDTH = 72;
 const BORDER = "#3b4261";
 const ACCENT = "#7dcfff";
 
@@ -104,7 +106,7 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     borderColor: BORDER,
   });
   const top = new TextRenderable(ctx, { content: "", height: 1, flexShrink: 0 });
-  const board = new TextRenderable(ctx, { width: 27, height: 9, flexShrink: 0 });
+  const board = new TextRenderable(ctx, { ...SMALL_BOARD, flexShrink: 0 });
   const bottom = new TextRenderable(ctx, { content: "", height: 1, flexShrink: 0 });
   const figures = new TextRenderable(ctx, { content: "", marginTop: 1, flexShrink: 0 });
 
@@ -177,17 +179,27 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   }
 
   function drawPanel(full: boolean, figured: Figures): void {
-    panel.border = full;
-    panel.width = full ? PANEL_WIDTH : 27;
-    panel.paddingLeft = full ? 1 : 0;
-    for (const part of [top, bottom, figures]) part.visible = full;
-    board.content = boardText(session.match.snapshot().game.fen, figured.lastMove);
-    top.content = paint([sideLine(figured.black)]);
-    bottom.content = paint([sideLine(figured.white)]);
     // Two models take all the rows of the smallest terminal that shows this panel.
     const numbered = session.human !== undefined || renderer.height > FULL_HEIGHT;
+    // The big board needs the title, the border, both names and the figures to fit around it.
+    const rows = 1 + 2 + 2 + BIG_BOARD.height + 1 + figureLines(figured, 0).length;
+    // The columns beside it are the two of the gap and the transcript.
+    const drawn =
+      renderer.width >= BIG_BOARD.width + PANEL_FRAME + 2 + TRANSCRIPT_WIDTH &&
+      renderer.height >= rows;
+    const size = drawn ? BIG_BOARD : SMALL_BOARD;
+    panel.border = full;
+    panel.width = size.width + (full ? PANEL_FRAME : 0);
+    panel.paddingLeft = full ? 1 : 0;
+    for (const part of [top, bottom, figures]) part.visible = full;
+    board.width = size.width;
+    board.height = size.height;
+    const { fen } = session.match.snapshot().game;
+    board.content = (drawn ? bigBoardText : boardText)(fen, figured.lastMove);
+    top.content = paint([sideLine(figured.black)]);
+    bottom.content = paint([sideLine(figured.white)]);
     figures.marginTop = numbered ? 1 : 0;
-    figures.content = paint(figureLines(figured, 27, numbered));
+    figures.content = paint(figureLines(figured, size.width, numbered));
   }
 
   function drawMenu(full: boolean): void {
@@ -225,7 +237,7 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     prompt.paddingLeft = full ? 1 : 0;
     keys.visible = full;
     keys.content = [
-      ...(other ? [] : ["PgUp/PgDn scroll"]),
+      ...(big ? [] : ["PgUp/PgDn scroll"]),
       ...(fits ? ["Ctrl+T view"] : []),
       "Ctrl+C quit",
     ].join(" · ");
@@ -331,8 +343,11 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     } else if (offered > 0 && key.name === "escape") {
       input.value = "";
       draw();
-    } else if (key.name === "pageup") transcript.scrollBy(-transcript.height);
-    else if (key.name === "pagedown") transcript.scrollBy(transcript.height);
+    } else if (key.name === "pageup" || key.name === "pagedown") {
+      const pages = key.name === "pageup" ? -1 : 1;
+      if (center.box.visible) center.scroll(pages);
+      else transcript.scrollBy(pages * transcript.height);
+    }
   });
   // Keeps the seconds of a request moving while nothing else happens.
   const clock = setInterval(() => {

@@ -5,6 +5,9 @@ const SQUARES = { light: "#c99e6c", dark: "#8a5a3b" };
 // Dark enough for a white piece to stand out on them.
 const MOVED = { light: "#b5ad45", dark: "#8c8628" };
 
+/** The size of {@link boardText}, rank and file names included. */
+export const SMALL_BOARD = { width: 27, height: 9 };
+
 /** The size of {@link bigBoardText}, rank and file names included. */
 export const BIG_BOARD = { width: 58, height: 25 };
 
