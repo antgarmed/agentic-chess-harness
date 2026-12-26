@@ -35,3 +35,15 @@ test("refuses a game between two people", () => {
   expect(run.error).not.toContain("needs an interactive terminal");
   expect(run.error).toContain("Only one side can be human");
 });
+
+test.each(["--mock", "--white=luna"])("refuses --resume with %s", (other) => {
+  const run = ach(["--resume", "x", ...other.split("=")], config);
+  expect(run.code).toBe(2);
+  expect(run.error).toContain("--resume takes the players of the saved game");
+});
+
+test("says when there is no such game", () => {
+  const run = ach(["--resume", "nothing"], config);
+  expect(run.code).toBe(1);
+  expect(run.error).toContain("There is no saved game nothing");
+});

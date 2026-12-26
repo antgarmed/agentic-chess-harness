@@ -1,4 +1,4 @@
-import type { Color, HumanPlayer, Match } from "../core/index.ts";
+import type { Color, HumanPlayer, Match, MatchEvent } from "../core/index.ts";
 import type { PendingRetry, TokenUsage } from "../llm/index.ts";
 
 /**
@@ -7,6 +7,10 @@ import type { PendingRetry, TokenUsage } from "../llm/index.ts";
 export interface Session {
   /** Not started yet. */
   match: Match;
+  /** What happened before, oldest first, in a resumed game. */
+  past?: readonly MatchEvent[];
+  /** Gives up what the game holds, such as its file, once it is left. */
+  close?(): void;
   /** The player of the user and its side. Absent when two models play. */
   human?: HumanPlayer & { readonly color: Color };
   /** How the model of each side is called: its player name, or else the model. */

@@ -324,6 +324,7 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
 
   function newGame(): void {
     session?.match.dispose();
+    session?.close?.();
     session = newSession();
     view = createGameView(session);
     const shown = view;
@@ -436,6 +437,7 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     clearInterval(clock);
     clearTimeout(quitting);
     session.match.dispose();
+    session.close?.();
   });
   input.focus();
   newGame();

@@ -44,6 +44,8 @@ export interface GameHeader {
 
 /** One line of a game file, without the `time` that every line also has. */
 export type GameLine =
+  /** The game was taken up again, by this version of the program. */
+  | { type: "game_resumed"; version: string }
   | ({ type: "game_started"; v: typeof LOG_VERSION } & GameHeader)
   | {
       type: "model_request";

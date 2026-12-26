@@ -116,6 +116,7 @@ test("saves a message of the user and its answer in the game file", async () => 
   session.match.say("black", "hello");
   await new Promise((resolve) => setTimeout(resolve, 0));
   session.match.dispose();
+  session.close?.();
 
   const [file = ""] = readdirSync(directory);
   const lines = readFileSync(join(directory, file), "utf8")

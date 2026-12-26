@@ -16,7 +16,7 @@ import {
   withRetries,
   withUsage,
 } from "./llm/index.ts";
-import { createGameRecorder, type PlayerEntry } from "./record/index.ts";
+import { createGameRecorder, type PlayerEntry, type SavedGame } from "./record/index.ts";
 import type { Session } from "./tui/session.ts";
 
 /** A model that plays one side. */
@@ -56,6 +56,11 @@ export interface SessionSettings {
   detailedRejections?: boolean;
   /** Replaces the clock that waits between retries of a failed request. */
   retryClock?: Pick<RetryOptions, "now" | "sleep">;
+  /**
+   * The first game goes on from here, in its file; the next ones start anew. `models` has to be the
+   * ones it was saved with. A game between two models comes back paused.
+   */
+  resume?: SavedGame;
 }
 
 /** The user, as a PGN calls them. */
@@ -86,18 +91,23 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
   const pgnPlayer = (model: ModelSettings | undefined): PgnPlayer =>
     model ? { name: model.name ?? model.model, model: model.model, ...effort(model) } : HUMAN;
 
+  let { resume } = settings;
   return () => {
-    const startedAt = new Date();
+    const saved = resume;
+    resume = undefined;
+    const startedAt = saved?.startedAt ?? new Date();
     const human = Object.assign(createHumanPlayer(), {
       color: white ? ("black" as const) : ("white" as const),
     });
-    const game = createGame({
-      maxIllegalAttempts: {
-        ...(white && { white: maxIllegalAttempts }),
-        ...(black && { black: maxIllegalAttempts }),
-      },
-      ...(versus && settings.maxMoves !== undefined && { maxMoves: settings.maxMoves }),
-    });
+    const game =
+      saved?.game ??
+      createGame({
+        maxIllegalAttempts: {
+          ...(white && { white: maxIllegalAttempts }),
+          ...(black && { black: maxIllegalAttempts }),
+        },
+        ...(versus && settings.maxMoves !== undefined && { maxMoves: settings.maxMoves }),
+      });
     const recorder =
       record &&
       createGameRecorder({
@@ -109,20 +119,28 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
           black: describe(black),
           ...(versus && { maxMoves: settings.maxMoves }),
         },
+        ...(saved && { resume: saved }),
       });
     let onRetry: ((pending: PendingRetry | undefined) => void) | undefined;
-    const usage: Partial<Record<Color, TokenUsage>> = {};
+    const usage: Partial<Record<Color, TokenUsage>> = { ...saved?.usage };
 
     function playerOf(color: Color, settings: ModelSettings | undefined) {
       if (!settings) return human;
+      const conversation = saved?.conversations[color];
       // Outside the recorder, so that the file has every attempt.
       const connection = withRetries(
-        recorder ? recorder.provider(settings.provider, color) : settings.provider,
+        recorder
+          ? recorder.provider(settings.provider, color, conversation?.recorded)
+          : settings.provider,
         { ...retryClock, onRetry: (pending) => onRetry?.(pending) },
       );
-      const provider = withUsage(connection, (total) => {
-        usage[color] = total;
-      });
+      const provider = withUsage(
+        connection,
+        (total) => {
+          usage[color] = total;
+        },
+        usage[color],
+      );
       return createLlmPlayer({
         provider,
         model: settings.model,
@@ -131,6 +149,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         legalMovesOnRejection: settings.legalMovesOnRejection ?? true,
         ...(settings.goal !== undefined && { goal: settings.goal }),
         ...(versus && { audience: "spectators" }),
+        ...(conversation && { history: conversation }),
       });
     }
 
@@ -140,8 +159,12 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
     });
     // Subscribed first, so a write error is known by the time the interface draws.
     recorder?.watch(match);
+    // Watching two models costs tokens from the first moment, so the user says when.
+    if (saved && versus) match.pause();
     return {
       match,
+      ...(saved && { past: saved.events }),
+      close: () => recorder?.close(),
       names: {
         ...(white && { white: white.name ?? white.model }),
         ...(black && { black: black.name ?? black.model }),

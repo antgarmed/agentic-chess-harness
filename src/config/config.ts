@@ -336,6 +336,29 @@ export function parseConfig(text: string, sides: Sides = {}): Config | MatchConf
 }
 
 /**
+ * Reads one `[providers.<name>]` of the file, for a game that was saved with that connection.
+ *
+ * @throws {@link ConfigError} When there is no file, no such provider or it is not valid.
+ */
+export async function loadProvider(path: string, name: string): Promise<ProviderConfig> {
+  const file = Bun.file(path);
+  if (!(await file.exists())) throw new ConfigError(`No configuration found at ${path}`);
+  let parsed: unknown;
+  try {
+    parsed = Bun.TOML.parse(await file.text());
+  } catch (cause) {
+    throw new ConfigError(`${path}: Invalid TOML`, { cause });
+  }
+  try {
+    const root = table(parsed, "the file");
+    return readProvider(table(root["providers"], "[providers]"), name);
+  } catch (cause) {
+    if (cause instanceof ConfigError) throw new ConfigError(`${path}: ${cause.message}`);
+    throw cause;
+  }
+}
+
+/**
  * Reads the API key from the environment.
  *
  * @returns `undefined` when the provider needs none.

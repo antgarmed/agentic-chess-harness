@@ -33,7 +33,8 @@ const settle = () => Bun.sleep(5);
 
 function files(): string[] {
   try {
-    return readdirSync(join(directory, "games"));
+    // A game being written also has its lock beside it.
+    return readdirSync(join(directory, "games")).filter((name) => name.endsWith(".jsonl"));
   } catch {
     return [];
   }

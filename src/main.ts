@@ -11,12 +11,15 @@ import {
   EXAMPLE_CONFIG,
   HUMAN_PLAYER,
   loadConfig,
+  loadProvider,
   type PlayerConfig,
   readApiKey,
 } from "./config/index.ts";
 import { type Color, opponentOf } from "./core/index.ts";
 import { createConfiguredProvider } from "./connect.ts";
 import { createDemoProvider } from "./llm/index.ts";
+import { openSavedGame, ResumeError, type SavedGame } from "./record/index.ts";
+import { isMock, savedPlayer } from "./resume.ts";
 import { createSessionFactory, type ModelSettings } from "./session.ts";
 import { mountApp, RENDERER_OPTIONS, type AppOptions } from "./tui/app.ts";
 
@@ -27,6 +30,7 @@ const GAMES = join(dirname(defaultConfigPath()), "games");
 const CREDENTIALS = join(dirname(defaultConfigPath()), "auth.json");
 
 const USAGE = `Usage: ach [--mock | --white <player>] [--black <player>]
+       ach --resume <id>
        ach login | logout | models chatgpt
 
   login      sign in with ChatGPT in the browser, to use your plan
@@ -36,6 +40,7 @@ const USAGE = `Usage: ach [--mock | --white <player>] [--black <player>]
   --white    who plays white: a player of the configuration, or "human" for you
   --black    who plays black. A side left out is yours, against the model of
              [defaults] unless you name a player. With two players, you watch
+  --resume   go on with a saved game, by the name of its file
   --mock     play against an offline stand-in, with no configuration
   --check    run a headless self-test and exit
   --version  print the version
@@ -117,6 +122,48 @@ async function configuredOptions(
   };
 }
 
+/** What it takes to go on with a saved game, with the settings it was played with. */
+async function resumedOptions(saved: SavedGame): Promise<AppOptions> {
+  const { white, black, maxMoves } = saved.header;
+  const models: Partial<Record<Color, ModelSettings>> = {};
+  let maxIllegalAttempts = 3;
+  let detailedRejections = true;
+  const names: Partial<Record<Color, string>> = {};
+  for (const [color, entry] of [
+    ["white", white],
+    ["black", black],
+  ] as const) {
+    if (entry.type !== "llm") continue;
+    ({ maxIllegalAttempts } = entry);
+    detailedRejections = entry.detailedRejections ?? false;
+    names[color] = entry.name ?? entry.model;
+    models[color] = isMock(entry)
+      ? { provider: createDemoProvider(), model: "mock", connection: { name: "mock" } }
+      : await modelSettings(
+          await savedPlayer(entry, (name) => loadProvider(defaultConfigPath(), name)),
+        );
+  }
+  let title = `${names.white ?? ""} (white) vs ${names.black ?? ""} (black)`;
+  const [rival, other] = [white, black].filter((entry) => entry.type === "llm");
+  if (rival && !other) {
+    const who = rival.name === undefined ? "" : `${rival.name} · `;
+    const side = white.type === "llm" ? " · you play black" : "";
+    const provider = String(rival.provider?.["name"]);
+    title = `${who}${rival.model} (${provider}) · ${rival.reasoningEffort ?? "default"} effort${side}`;
+  }
+  return {
+    title: `Agentic Chess Harness · ${title}`,
+    newSession: createSessionFactory({
+      models,
+      maxIllegalAttempts,
+      ...(maxMoves !== undefined && { maxMoves }),
+      detailedRejections,
+      record: { directory: GAMES, version },
+      resume: saved,
+    }),
+  };
+}
+
 /** Plays one move in memory, to prove that a build can draw and play. */
 async function check(): Promise<void> {
   const setup = await createTestRenderer({ width: 90, height: 24 });
@@ -137,19 +184,26 @@ function readArguments(args: string[]) {
   }
   const flags = new Set<string>();
   const players: Partial<Record<Color, string>> = {};
+  let resume: string | undefined;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? "";
     if (arg === "--white" || arg === "--black") {
       const name = args[++index];
       if (name === undefined || name.startsWith("--")) return `${arg} needs the name of a player`;
       players[arg === "--white" ? "white" : "black"] = name;
+    } else if (arg === "--resume") {
+      resume = args[++index];
+      if (resume === undefined || resume.startsWith("--")) return `${arg} needs the id of a game`;
     } else if (["--mock", "--check", "--version", "--help"].includes(arg)) flags.add(arg);
     else return `Unknown option: ${arg}`;
   }
   const { white, black } = players;
   if (white === HUMAN_PLAYER && black === HUMAN_PLAYER) return "Only one side can be human";
   if (flags.has("--mock") && (white ?? black) !== undefined) return "--mock does not take players";
-  return { flags, players };
+  if (resume !== undefined && (flags.has("--mock") || (white ?? black) !== undefined)) {
+    return "--resume takes the players of the saved game";
+  }
+  return { flags, players, ...(resume !== undefined && { resume }) };
 }
 
 async function main(args: string[]): Promise<number> {
@@ -168,9 +222,13 @@ async function main(args: string[]): Promise<number> {
   else if (flags.has("--version")) console.log(`agentic-chess-harness ${version}`);
   else if (flags.has("--check")) await check();
   else {
-    const options = flags.has("--mock")
-      ? mockOptions({ save: true })
-      : await configuredOptions(players);
+    const resume = "resume" in read ? read.resume : undefined;
+    const options =
+      resume !== undefined
+        ? await resumedOptions(openSavedGame(GAMES, resume))
+        : flags.has("--mock")
+          ? mockOptions({ save: true })
+          : await configuredOptions(players);
     if (!options) {
       console.error(
         `No configuration found. Create ${defaultConfigPath()}, for example:\n\n${EXAMPLE_CONFIG}\nOr try the game with: ach --mock`,
@@ -189,7 +247,13 @@ async function main(args: string[]): Promise<number> {
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
-  if (!(error instanceof ConfigError || error instanceof AuthError)) throw error;
+  if (!(
+    error instanceof ConfigError ||
+    error instanceof AuthError ||
+    error instanceof ResumeError
+  )) {
+    throw error;
+  }
   console.error(error.message);
   process.exitCode = 1;
 }
