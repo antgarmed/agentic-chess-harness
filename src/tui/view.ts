@@ -1,4 +1,4 @@
-import type { Color, MatchEvent } from "../core/index.ts";
+import { type Color, type MatchEvent, opponentOf } from "../core/index.ts";
 import type { PendingRetry, TokenUsage } from "../llm/index.ts";
 import {
   findCommand,
@@ -37,6 +37,8 @@ export interface Remark {
 
 /** The figures of a game, for the panel beside the board. */
 export interface Figures {
+  /** The side of the user, who sees the board from it. Absent when two models play. */
+  user?: Color;
   /** Number of the move being played. */
   move: number;
   /** The accepted moves in standard notation, oldest first. */
@@ -94,8 +96,11 @@ export interface GameView {
  * @param now The clock behind the seconds of a request, in milliseconds.
  */
 export function createGameView(session: Session, now: () => number = Date.now): GameView {
-  const name = (color: Color) =>
-    color === "white" && session.human ? "You" : (session.names[color] ?? SIDE[color]);
+  /** The side of the user, if they play. */
+  const user = session.human?.color;
+  /** The side the user plays against, if they play. */
+  const rival = user && opponentOf(user);
+  const name = (color: Color) => (color === user ? "You" : (session.names[color] ?? SIDE[color]));
   const transcript = createTranscript(name);
   let notice: string | undefined;
   /** What came of the last copy. It has a line of its own, so it hides no result or error. */
@@ -122,7 +127,6 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   function summary(): string {
     const { outcome } = session.match.snapshot().game;
     if (!outcome) return "";
-    const watching = !session.human;
     const figures = (color: Color) => {
       const usage = session.usage(color);
       const reasoning = usage?.reasoningTokens;
@@ -133,10 +137,10 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       const count = rejections[color];
       return `${count} rejected ${count === 1 ? "attempt" : "attempts"}${tokens}`;
     };
-    const models = watching
+    const models = !rival
       ? [`White: ${figures("white")}`, `Black: ${figures("black")}`]
-      : [`Model: ${figures("black")}`];
-    return [`${resultText(outcome, watching)}. Type /new to play again.`, ...models].join("\n");
+      : [`Model: ${figures(rival)}`];
+    return [`${resultText(outcome, user)}. Type /new to play again.`, ...models].join("\n");
   }
 
   function state(): string {
@@ -148,14 +152,14 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     if (paused && !thinking) return "Paused. Type /resume to go on.";
     // The side of a model that is at work, never the user's.
     const { replying } = session.match.snapshot();
-    const model = thinking === "black" || !session.human ? thinking : replying;
+    const model = thinking === rival || !user ? thinking : replying;
     if (model && retry) {
       const left = Math.max(0, Math.ceil((retry.at - now()) / 1000));
       return `Retrying in ${left} s…\n${retry.error.message.replace(/\s+/g, " ")}`;
     }
     if (replying) {
       const then = thinking === replying && game.turn === replying ? ", then moves" : "";
-      const move = game.turn !== replying ? "Your move (white). " : "";
+      const move = user && game.turn === user ? `Your move (${user}). ` : "";
       return `${move}${name(replying)} is replying${then}…`;
     }
     if (model) {
@@ -176,7 +180,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
         ? `Waiting for ${session.human ? "the model" : side}… ${seconds}${attempt}${waiting}`
         : `${side} is thinking… ${seconds} ${beat}${attempt}${waiting}`;
     }
-    return session.human ? "Your move (white)." : "";
+    return user ? `Your move (${user}).` : "";
   }
 
   /** Whether the copy needs a line besides the two the state can take. */
@@ -208,7 +212,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   function handle(event: MatchEvent): void {
     if (event.type === "move") {
       const ply = session.match.snapshot().game.history.length;
-      const called = event.color === "black" || !session.human;
+      const called = event.color !== user;
       transcript.move(event.color, event.move, ply, called);
       // What was said about the previous position no longer applies.
       notice = undefined;
@@ -221,7 +225,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       transcript.comment(event.color, event.text, event.replyTo !== undefined);
       const text = event.text.trim();
       if (text) remark(event.color, `“${text}”`);
-    } else if (event.type === "rejected" && (event.color === "black" || !session.human)) {
+    } else if (event.type === "rejected" && event.color !== user) {
       rejections[event.color] += 1;
       attemptsLeft = event.rejection.attemptsLeft;
       const listed = session.listsLegalMoves(event.color);
@@ -247,7 +251,8 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     const { human } = session;
     const typed = readTyped(text);
     if (human && typed.type === "message") {
-      if (!session.match.say("black", typed.text)) notice = "This player cannot be talked to.";
+      if (!session.match.say(opponentOf(human.color), typed.text))
+        notice = "This player cannot be talked to.";
       return;
     }
     const command = findCommand(session, text);
@@ -299,12 +304,13 @@ export function createGameView(session: Session, now: () => number = Date.now): 
         // A paused game between models asks nobody, though it is the turn of one of them.
         active:
           !game.outcome && (thinking ?? (paused && !session.human ? null : game.turn)) === color,
-        ...((color === "black" || !session.human) && {
+        ...(color !== user && {
           model: { rejected: rejections[color], ...session.usage(color) },
         }),
       });
       const last = game.history.at(-1);
       return {
+        ...(user && { user }),
         move: Math.floor(game.history.length / 2) + 1,
         moves: game.history.map(({ san }) => san),
         remarks,

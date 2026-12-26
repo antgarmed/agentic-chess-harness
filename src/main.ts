@@ -9,11 +9,12 @@ import {
   ConfigError,
   defaultConfigPath,
   EXAMPLE_CONFIG,
+  HUMAN_PLAYER,
   loadConfig,
   type PlayerConfig,
   readApiKey,
 } from "./config/index.ts";
-import type { Color } from "./core/index.ts";
+import { type Color, opponentOf } from "./core/index.ts";
 import { createConfiguredProvider } from "./connect.ts";
 import { createDemoProvider } from "./llm/index.ts";
 import { createSessionFactory, type ModelSettings } from "./session.ts";
@@ -25,15 +26,16 @@ const GAMES = join(dirname(defaultConfigPath()), "games");
 /** Next to the configuration file too. */
 const CREDENTIALS = join(dirname(defaultConfigPath()), "auth.json");
 
-const USAGE = `Usage: ach [--mock | --white <player> --black <player>]
+const USAGE = `Usage: ach [--mock | --white <player>] [--black <player>]
        ach login | logout | models chatgpt
 
   login      sign in with ChatGPT in the browser, to use your plan
   logout     end that session
   models     list the models of your account
 
-  --white    a player of the configuration; with --black, watch two models play
-  --black    the other one
+  --white    who plays white: a player of the configuration, or "human" for you
+  --black    who plays black. A side left out is yours, against the model of
+             [defaults] unless you name a player. With two players, you watch
   --mock     play against an offline stand-in, with no configuration
   --check    run a headless self-test and exit
   --version  print the version
@@ -84,22 +86,29 @@ async function modelSettings(
 }
 
 async function configuredOptions(
-  players: Record<Color, string> | undefined,
+  sides: Partial<Record<Color, string>>,
 ): Promise<AppOptions | undefined> {
-  const config = await loadConfig(defaultConfigPath(), players);
+  const config = await loadConfig(defaultConfigPath(), sides);
   if (!config) return undefined;
-  const title = config.match
-    ? `${config.match.white.name} (white) vs ${config.match.black.name} (black)`
-    : `${config.model} (${config.provider.name}) · ${config.reasoningEffort ?? "default"} effort`;
+  let title: string;
+  let models: Partial<Record<Color, ModelSettings>>;
+  if (config.match) {
+    title = `${config.match.white.name} (white) vs ${config.match.black.name} (black)`;
+    models = {
+      white: await modelSettings(config.match.white),
+      black: await modelSettings(config.match.black),
+    };
+  } else {
+    const { name, model, provider, reasoningEffort, userColor = "white" } = config;
+    const who = name === undefined ? "" : `${name} · `;
+    const side = userColor === "black" ? " · you play black" : "";
+    title = `${who}${model} (${provider.name}) · ${reasoningEffort ?? "default"} effort${side}`;
+    models = { [opponentOf(userColor)]: await modelSettings(config) };
+  }
   return {
     title: `Agentic Chess Harness · ${title}`,
     newSession: createSessionFactory({
-      models: config.match
-        ? {
-            white: await modelSettings(config.match.white),
-            black: await modelSettings(config.match.black),
-          }
-        : { black: await modelSettings(config) },
+      models,
       maxIllegalAttempts: config.maxIllegalAttempts,
       maxMoves: config.maxMoves,
       detailedRejections: config.detailedRejections,
@@ -124,7 +133,7 @@ function readArguments(args: string[]) {
   const command = ACCOUNT_COMMANDS.find((known) => known === args[0]);
   if (command) {
     if (args.length !== 2 || args[1] !== "chatgpt") return `Usage: ach ${command} chatgpt`;
-    return { flags: new Set<string>(), command };
+    return { flags: new Set<string>(), players: {}, command };
   }
   const flags = new Set<string>();
   const players: Partial<Record<Color, string>> = {};
@@ -138,10 +147,9 @@ function readArguments(args: string[]) {
     else return `Unknown option: ${arg}`;
   }
   const { white, black } = players;
-  if ((white === undefined) !== (black === undefined)) return "--white and --black go together";
-  if (white === undefined || black === undefined) return { flags };
-  if (flags.has("--mock")) return "--mock does not take players";
-  return { flags, players: { white, black } };
+  if (white === HUMAN_PLAYER && black === HUMAN_PLAYER) return "Only one side can be human";
+  if (flags.has("--mock") && (white ?? black) !== undefined) return "--mock does not take players";
+  return { flags, players };
 }
 
 async function main(args: string[]): Promise<number> {

@@ -45,8 +45,8 @@ export function refusal(input: string, rejection: Rejected): string {
     : `Not a legal move: ${input}`;
 }
 
-/** The result of a game, from the point of view of the user, who plays white, unless `watching`. */
-export function resultText(outcome: Outcome, watching = false): string {
+/** The result of a game, from the point of view of the user, or of nobody without `user`. */
+export function resultText(outcome: Outcome, user?: Color): string {
   if (outcome.kind === "move_limit") return "No result: the move limit was reached";
   if (outcome.kind === "draw") return `Draw: ${outcome.reason.replaceAll("_", " ")}`;
   const how = {
@@ -54,6 +54,6 @@ export function resultText(outcome: Outcome, watching = false): string {
     resignation: "by resignation",
     illegal_attempts: "by illegal attempts",
   }[outcome.kind];
-  if (watching) return `${SIDE[outcome.winner]} wins ${how}`;
-  return `${outcome.winner === "white" ? "You win" : "You lose"} ${how}`;
+  if (!user) return `${SIDE[outcome.winner]} wins ${how}`;
+  return `${outcome.winner === user ? "You win" : "You lose"} ${how}`;
 }

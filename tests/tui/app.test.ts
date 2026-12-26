@@ -683,3 +683,60 @@ describe("chat", () => {
     expect(frame).not.toContain("You  1. e4");
   });
 });
+
+describe("app, playing black", () => {
+  async function openBlack(width = 90, height = 24) {
+    setup = await createTestRenderer({ width, height });
+    mountApp(setup.renderer, {
+      title: "test",
+      newSession: createSessionFactory({
+        models: { white: { provider: createDemoProvider(), model: "m" } },
+        maxIllegalAttempts: 3,
+      }),
+      copy: (text) => {
+        copied = text;
+        return Promise.resolve("copied");
+      },
+    });
+  }
+  let copied = "";
+
+  test("lets the model open, and shows the board from the side of the user", async () => {
+    await openBlack();
+    const frame = await shows("Your move (black).");
+    expect(frame).toContain("m  1. ");
+    expect(frame).toContain("play_move(");
+    expect(frame).toContain("h  g  f  e  d  c  b  a");
+    // Black's own pieces are at the bottom, with its king on the left of its queen.
+    expect(frame).toMatch(/8 {2}r {2}n {2}b {2}k {2}q {2}b {2}n {2}r/);
+    expect(frame.indexOf("8  r  n")).toBeGreaterThan(frame.indexOf("m  White"));
+  });
+
+  test("plays, talks, resigns and starts over as Black", async () => {
+    await openBlack();
+    await shows("Your move (black).");
+    await send("e5");
+    await shows("You  1... e5");
+    await shows("Your move (black).");
+    await send("good luck");
+    await shows("I only play.");
+    await send("/resign");
+    await shows("You lose by resignation");
+    await send("/copy pgn");
+    await shows("PGN copied");
+    expect(copied).toContain('[White "m"]');
+    expect(copied).toContain('[Black "Human"]');
+    expect(copied).toContain("{Black resigns} 1-0");
+
+    await send("/new");
+    await shows("Your move (black).");
+  });
+
+  test("shows the big board from the side of the user", async () => {
+    await openBlack(100, 30);
+    const frame = await shows("Your move (black).");
+    expect(frame).toContain("h      g      f      e      d      c      b      a");
+    expect(frame.indexOf("m  White")).toBeLessThan(frame.indexOf("You  Black"));
+    expect(frame).toContain("Tokens in");
+  });
+});

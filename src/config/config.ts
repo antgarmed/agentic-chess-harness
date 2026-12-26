@@ -62,9 +62,22 @@ interface Rules {
   maxMoves: number;
 }
 
-/** Settings of a game against the model of `[defaults]`. Holds no secrets, so it can be saved. */
+/** Names the user in `--white` and `--black`, so no player can be called it. */
+export const HUMAN_PLAYER = "human";
+
+/** Who was asked for each side, by name. A side left out is the user's. */
+export type Sides = Readonly<Partial<Record<Color, string>>>;
+
+/**
+ * Settings of a game of the user against one model: a player, or else the model of `[defaults]`.
+ * Holds no secrets, so it can be saved.
+ */
 export interface Config extends Rules {
-  /** The provider named by `defaults.provider`. */
+  /** The player the user plays against. Absent for the model of `[defaults]`. */
+  name?: string;
+  /** The side of the user, when it is not White. */
+  userColor?: "black";
+  /** Where the model is. */
   provider: ProviderConfig;
   /** Model that plays. */
   model: string;
@@ -129,7 +142,8 @@ base_url = "http://localhost:11434/v1"
 # type = "openai"
 # auth = "chatgpt"
 
-# Players for games between two models: ach --white qwen --black gemma
+# Players to choose with --white and --black, to play against one or to watch two:
+# ach --white qwen, or ach --white qwen --black gemma
 # [players.qwen]
 # provider = "local"
 # model = "qwen3:8b"
@@ -164,11 +178,11 @@ export function defaultConfigPath(): string {
 export async function loadConfig(path?: string): Promise<Config | undefined>;
 export async function loadConfig(
   path: string,
-  match: Readonly<Record<Color, string>> | undefined,
+  sides: Sides,
 ): Promise<Config | MatchConfig | undefined>;
 export async function loadConfig(
   path = defaultConfigPath(),
-  match?: Readonly<Record<Color, string>>,
+  sides?: Sides,
 ): Promise<Config | MatchConfig | undefined> {
   const file = Bun.file(path);
   let text: string;
@@ -179,7 +193,7 @@ export async function loadConfig(
     throw new ConfigError(`Cannot read ${path}`, { cause });
   }
   try {
-    return parseConfig(text, match);
+    return parseConfig(text, sides);
   } catch (cause) {
     if (cause instanceof ConfigError) throw new ConfigError(`${path}: ${cause.message}`);
     throw cause;
@@ -190,21 +204,16 @@ export async function loadConfig(
  * Validates the text of a configuration file. Unknown keys are errors, so typos do not pass
  * silently. Only the providers and players in use are checked.
  *
- * @param match - Names of the `[players]` of a game between models. With them, `[defaults]` is
- * neither needed nor read.
+ * @param sides - Who plays each side. With two players it is a game between models, which
+ * neither needs nor reads `[defaults]`. With one, the user plays the other side against it. A side
+ * left out or given as {@link HUMAN_PLAYER} is the user's, and without any player the model is the
+ * one of `[defaults]`.
  *
  * @throws {@link ConfigError} When the text is not valid.
  */
 export function parseConfig(text: string): Config;
-export function parseConfig(text: string, match: Readonly<Record<Color, string>>): MatchConfig;
-export function parseConfig(
-  text: string,
-  match?: Readonly<Record<Color, string>>,
-): Config | MatchConfig;
-export function parseConfig(
-  text: string,
-  match?: Readonly<Record<Color, string>>,
-): Config | MatchConfig {
+export function parseConfig(text: string, sides: Sides | undefined): Config | MatchConfig;
+export function parseConfig(text: string, sides: Sides = {}): Config | MatchConfig {
   let parsed: unknown;
   try {
     parsed = Bun.TOML.parse(text);
@@ -214,6 +223,10 @@ export function parseConfig(
   }
   const root = table(parsed, "the file", ["defaults", "providers", "players", "game"]);
   const providers = () => table(root["providers"], "[providers]");
+  const named = root["players"] === undefined ? {} : table(root["players"], "[players]");
+  if (Object.hasOwn(named, HUMAN_PLAYER)) {
+    throw new ConfigError(`[players] "${HUMAN_PLAYER}" is how you are named: call it otherwise`);
+  }
 
   const game =
     root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules", "feedback"]);
@@ -249,8 +262,11 @@ export function parseConfig(
 
   const player = (key: string): PlayerConfig => {
     const section = `[players.${key}]`;
-    const players = table(root["players"], "[players]");
-    const entry = table(players[key], section, [
+    if (!Object.hasOwn(named, key)) {
+      const known = Object.keys(named).join(", ") || "none";
+      throw new ConfigError(`No player is called "${key}". Players: ${known}`);
+    }
+    const entry = table(named[key], section, [
       "provider",
       "model",
       "reasoning_effort",
@@ -275,12 +291,21 @@ export function parseConfig(
     };
   };
 
-  if (match)
-    return { ...shared, match: { white: player(match.white), black: player(match.black) } };
+  const asked = (color: Color) => (sides[color] === HUMAN_PLAYER ? undefined : sides[color]);
+  const white = asked("white");
+  const black = asked("black");
+  if (white !== undefined && black !== undefined) {
+    return { ...shared, match: { white: player(white), black: player(black) } };
+  }
+  // Naming yourself on a side gives the other one to the model.
+  const userColor =
+    white !== undefined || sides.black === HUMAN_PLAYER ? ({ userColor: "black" } as const) : {};
+  const opponent = white ?? black;
+  if (opponent !== undefined) return { ...shared, ...player(opponent), ...userColor };
 
   if (root["defaults"] === undefined) {
     throw new ConfigError(
-      "Missing table [defaults], the model you play against. Only --white with --black works without it",
+      "Missing table [defaults], the model you play against when no player is named",
     );
   }
   const defaults = table(root["defaults"], "[defaults]", [
@@ -300,6 +325,7 @@ export function parseConfig(
   const goal = readGoal(defaults, "[defaults]");
   return {
     ...shared,
+    ...userColor,
     provider,
     model: requiredString(defaults, "model", "[defaults]"),
     legalMovesOnRejection:
