@@ -11,7 +11,7 @@ import {
 import { attemptText, refusal, resultText, SIDE } from "./format.ts";
 import type { Session } from "./session.ts";
 import type { Line } from "./text.ts";
-import { createTranscript } from "./transcript.ts";
+import { createTranscript, type Message } from "./transcript.ts";
 
 /** Pieces can come faster than the screen is drawn, which would make the mark look still. */
 const BEAT_MS = 100;
@@ -41,8 +41,8 @@ export interface Figures {
   move: number;
   /** The accepted moves in standard notation, oldest first. */
   moves: readonly string[];
-  /** The last thing a model said, after what the user asked if it was an answer. */
-  comment?: { name: string; text: string; asked?: string };
+  /** What the models and the user have said, oldest first, under their names. */
+  chat: readonly Message[];
   /** The remarks of the models, oldest first. */
   remarks: readonly Remark[];
   /** Whether no new turn will be given until the game is resumed. */
@@ -109,7 +109,6 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   /** Attempts the model had left after its last rejection. */
   let attemptsLeft: number | undefined;
   let warned = false;
-  let comment: Figures["comment"];
   let warning: string | undefined;
   const remarks: Remark[] = [];
   const remark = (color: Color, text: string, refused = false) => {
@@ -216,21 +215,12 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       copy = undefined;
     } else if (event.type === "message") {
       transcript.said(event.text);
-      comment = { name: name(event.color), text: "…", asked: event.text };
     } else if (event.type === "reply_error") {
-      if (comment?.asked !== undefined) comment = undefined;
       warn(`No reply: ${event.error.message}`);
     } else if (event.type === "comment") {
-      transcript.comment(event.color, event.text);
+      transcript.comment(event.color, event.text, event.replyTo !== undefined);
       const text = event.text.trim();
-      if (text) {
-        comment = {
-          name: name(event.color),
-          text,
-          ...(event.replyTo !== undefined && { asked: event.replyTo }),
-        };
-        remark(event.color, `“${text}”`);
-      }
+      if (text) remark(event.color, `“${text}”`);
     } else if (event.type === "rejected" && (event.color === "black" || !session.human)) {
       rejections[event.color] += 1;
       attemptsLeft = event.rejection.attemptsLeft;
@@ -321,7 +311,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
         paused: paused === true,
         over: game.outcome !== undefined,
         ...(game.outcome && "winner" in game.outcome && { winner: game.outcome.winner }),
-        ...(comment && { comment }),
+        chat: transcript.chat(),
         ...(warning !== undefined && { warning }),
         ...(last && { lastMove: last.uci }),
         white: side("white"),
