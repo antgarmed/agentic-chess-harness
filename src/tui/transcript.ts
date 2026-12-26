@@ -17,8 +17,8 @@ export interface Transcript {
    * @param called Whether a model made it, with the `play_move` tool.
    */
   move(color: Color, move: PlayedMove, ply: number, called: boolean): void;
-  /** A refused attempt of a model, with what it sent. */
-  rejected(color: Color, rejection: Rejected, input?: string): void;
+  /** A refused attempt of a model, with what it sent and whether it got the legal moves. */
+  rejected(color: Color, rejection: Rejected, input?: string, listed?: boolean): void;
   /** What a model said. Blank text is left out. */
   comment(color: Color, text: string): void;
   /** Something about the program rather than the game. */
@@ -66,8 +66,8 @@ export function createTranscript(name: (color: Color) => string): Transcript {
         ]);
       }
     },
-    rejected(color, rejection, input) {
-      const { call, reason } = attemptText(rejection, input);
+    rejected(color, rejection, input, listed) {
+      const { call, reason } = attemptText(rejection, input, listed);
       turnOf(color).lines.push([
         { text: `  ⎿ ${call === undefined ? "" : `${call} `}`, tone: "dim" },
         { text: `✗ ${reason}`, tone: "bad" },

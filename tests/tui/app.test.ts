@@ -281,7 +281,7 @@ describe("app", () => {
     );
     await send("e4");
     const frame = await shows("play_move(e5) ✓");
-    expect(frame).toContain("play_move(Ke2) ✗ illegal move, 2 attempts left");
+    expect(frame).toContain("play_move(Ke2) ✗ illegal move, 2 attempts left · legal moves sent");
     expect(frame).toContain("no readable move, 1 attempt left");
   });
 
