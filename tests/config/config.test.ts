@@ -32,6 +32,7 @@ describe("parse", () => {
       model: "qwen3:8b",
       maxIllegalAttempts: 3,
       detailedRejections: true,
+      legalMovesOnRejection: true,
       maxMoves: 150,
     });
   });
@@ -237,4 +238,29 @@ describe("openai with a ChatGPT sign-in", () => {
   ])("refuses %j", (extra, message) => {
     expect(() => parseConfig(toml(extra))).toThrow(message);
   });
+});
+
+test("lists legal moves as [game.feedback] says, unless the section of the model says otherwise", () => {
+  const global = `${base}[game.feedback]\nlegal_moves_on_rejection = false\n`;
+  expect(parseConfig(base).legalMovesOnRejection).toBe(true);
+  expect(parseConfig(global).legalMovesOnRejection).toBe(false);
+  const players = `[providers.local]
+type = "openai-compatible"
+base_url = "http://localhost:1/v1"
+[players.a]
+provider = "local"
+model = "m"
+[players.b]
+provider = "local"
+model = "m"
+legal_moves_on_rejection = true
+[game.feedback]
+legal_moves_on_rejection = false
+`;
+  const { match } = parseConfig(players, { white: "a", black: "b" });
+  expect(match.white.legalMovesOnRejection).toBe(false);
+  expect(match.black.legalMovesOnRejection).toBe(true);
+  expect(() => parseConfig(`${base}[game.feedback]\nlegal_moves_on_rejection = "yes"`)).toThrow(
+    /legal_moves_on_rejection/,
+  );
 });

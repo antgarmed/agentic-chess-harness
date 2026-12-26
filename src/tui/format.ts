@@ -14,10 +14,15 @@ function shorten(input: string): string {
   return characters.length > 60 ? `${characters.slice(0, 60).join("")}…` : characters.join("");
 }
 
-/** A refused attempt as the transcript tells it: the call, if anything was sent, and why not. */
+/**
+ * A refused attempt as the transcript tells it: the call, if anything was sent, and why not. With
+ * `listed`, it also says that the model got the legal moves, unless it has no attempt left to use
+ * them.
+ */
 export function attemptText(
   rejection: Rejected,
   input?: string,
+  listed = false,
 ): { call?: string; reason: string } {
   const left =
     rejection.attemptsLeft === undefined
@@ -29,7 +34,7 @@ export function attemptText(
   const sent = input === undefined ? "" : shorten(input);
   return {
     ...(sent && { call: unread ? sent : `play_move(${sent})` }),
-    reason: `${reason}${left}`,
+    reason: `${reason}${left}${listed && rejection.attemptsLeft !== 0 ? " · legal moves sent" : ""}`,
   };
 }
 

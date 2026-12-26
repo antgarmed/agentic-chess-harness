@@ -24,6 +24,8 @@ export interface Session {
   names: Partial<Record<Color, string>>;
   /** Tokens spent so far by a side, or `undefined` if none were reported. */
   usage(color: Color): TokenUsage | undefined;
+  /** Whether the model of a side gets the legal moves when its move is rejected. */
+  listsLegalMoves(color: Color): boolean;
   /**
    * Calls `listener` when a failed request starts waiting to be sent again, and with `undefined`
    * when the wait ends. There is one listener; a later call replaces it.

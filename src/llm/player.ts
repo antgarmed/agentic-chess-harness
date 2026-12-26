@@ -20,6 +20,8 @@ export interface LlmPlayerOptions {
   reasoningEffort?: string;
   /** Whether a rejection repeats the refused move and draws the board. On by default. */
   detailedRejections?: boolean;
+  /** Whether a rejection lists the legal moves. On by default. */
+  legalMovesOnRejection?: boolean;
   /** What the model is told it is playing for. It is told nothing when absent. */
   goal?: Goal;
   /** Who the model is told that reads its comments. Its opponent by default. */
@@ -33,6 +35,7 @@ export interface LlmPlayerOptions {
  */
 export function createLlmPlayer(options: LlmPlayerOptions): Player {
   const { provider, model, reasoningEffort, detailedRejections = true, audience, goal } = options;
+  const { legalMovesOnRejection = true } = options;
   const messages: Message[] = [];
   /** History length of the last announced turn, so that a retry does not announce it again. */
   let announced: number | undefined;
@@ -74,7 +77,9 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
             toolCalls: reply.toolCalls,
             ...(reply.providerData !== undefined && { providerData: reply.providerData }),
           },
-          ...reply.toolCalls.map((call) => run(call, turn, detailedRejections)),
+          ...reply.toolCalls.map((call) =>
+            run(call, turn, detailedRejections, legalMovesOnRejection),
+          ),
         );
 
         if (reply.toolCalls.length === 0) {
@@ -85,7 +90,7 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
           const left = missed.status === "rejected" ? missed.attemptsLeft : undefined;
           messages.push({
             role: "user",
-            content: noticeMessage(turn.snapshot, left, detailedRejections),
+            content: noticeMessage(turn.snapshot, left, detailedRejections, legalMovesOnRejection),
           });
         }
       }
@@ -94,7 +99,7 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
 }
 
 /** Runs one call. Calls that cannot be read count as an attempt, like an illegal move. */
-function run(call: ToolCall, turn: Turn, detailed: boolean): Message {
+function run(call: ToolCall, turn: Turn, detailed: boolean, listMoves: boolean): Message {
   const move = call.name === PLAY_MOVE.name ? readMove(call.arguments) : undefined;
   let result: MoveResult | { status: "rejected"; reason: string; attemptsLeft?: number };
   if (move !== undefined) {
@@ -107,7 +112,11 @@ function run(call: ToolCall, turn: Turn, detailed: boolean): Message {
         : missed;
   }
   const detail = detailed ? { ...(move !== undefined && { move }) } : undefined;
-  return { role: "tool", toolCallId: call.id, content: toolResult(result, turn.snapshot, detail) };
+  return {
+    role: "tool",
+    toolCallId: call.id,
+    content: toolResult(result, turn.snapshot, detail, listMoves),
+  };
 }
 
 function readMove(args: string): string | undefined {

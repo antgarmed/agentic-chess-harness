@@ -46,6 +46,8 @@ export interface PlayerConfig {
   model: string;
   /** How much that model is asked to reason. The server decides when absent. */
   reasoningEffort?: string;
+  /** Whether a rejection lists the legal moves to that model. */
+  legalMovesOnRejection: boolean;
   /** What that model is told it is playing for. */
   goal?: Goal;
 }
@@ -68,6 +70,8 @@ export interface Config extends Rules {
   model: string;
   /** How much that model is asked to reason. The server decides when absent. */
   reasoningEffort?: string;
+  /** Whether a rejection lists the legal moves to that model. */
+  legalMovesOnRejection: boolean;
   /** What that model is told it is playing for. */
   goal?: Goal;
   /** Only in a {@link MatchConfig}. */
@@ -141,6 +145,9 @@ max_illegal_move_attempts_per_turn = 3
 [game.feedback]
 # On a rejection, draw the board for the model and repeat its move, if one could be read.
 # detailed_rejections = true
+# On a rejection, list the legal moves to the model. It can also be set in [defaults] or in one of
+# the [players], which wins over this one.
+# legal_moves_on_rejection = true
 `;
 
 /** `~/.ach/config.toml`. */
@@ -218,11 +225,16 @@ export function parseConfig(
   const feedback =
     game["feedback"] === undefined
       ? {}
-      : table(game["feedback"], "[game.feedback]", ["detailed_rejections"]);
+      : table(game["feedback"], "[game.feedback]", [
+          "detailed_rejections",
+          "legal_moves_on_rejection",
+        ]);
   const detailedRejections = feedback["detailed_rejections"] ?? true;
   if (typeof detailedRejections !== "boolean") {
     throw new ConfigError('[game.feedback] "detailed_rejections" must be true or false');
   }
+
+  const listMoves = readFlag(feedback, "[game.feedback]", "legal_moves_on_rejection") ?? true;
 
   const shared: Rules = {
     maxIllegalAttempts: positiveInteger(
@@ -243,6 +255,7 @@ export function parseConfig(
       "model",
       "reasoning_effort",
       "preserve_reasoning",
+      "legal_moves_on_rejection",
       "goal",
     ]);
     const connection = withRetention(
@@ -256,6 +269,7 @@ export function parseConfig(
       name: key,
       provider: connection,
       model: requiredString(entry, "model", section),
+      legalMovesOnRejection: readFlag(entry, section, "legal_moves_on_rejection") ?? listMoves,
       ...(effort !== undefined && { reasoningEffort: effort }),
       ...(goal !== undefined && { goal }),
     };
@@ -274,6 +288,7 @@ export function parseConfig(
     "model",
     "reasoning_effort",
     "preserve_reasoning",
+    "legal_moves_on_rejection",
     "goal",
   ]);
   const provider = withRetention(
@@ -287,6 +302,8 @@ export function parseConfig(
     ...shared,
     provider,
     model: requiredString(defaults, "model", "[defaults]"),
+    legalMovesOnRejection:
+      readFlag(defaults, "[defaults]", "legal_moves_on_rejection") ?? listMoves,
     ...(reasoningEffort !== undefined && { reasoningEffort }),
     ...(goal !== undefined && { goal }),
   };
@@ -370,6 +387,16 @@ function readProvider(providers: Table, name: string): ProviderConfig {
   return type === "google"
     ? { ...connection, type, ...(baseUrl !== undefined && { baseUrl }) }
     : { ...connection, type, baseUrl: baseUrl ?? readBaseUrl(provider, section) };
+}
+
+/** Reads a `true` or `false` of a section. */
+function readFlag(from: Table, section: string, key: string): boolean | undefined {
+  const value = from[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "boolean") {
+    throw new ConfigError(`${section} "${key}" must be true or false`);
+  }
+  return value;
 }
 
 /** Reads the `preserve_reasoning` of a section. */
