@@ -88,7 +88,9 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
 
   return () => {
     const startedAt = new Date();
-    const human = createHumanPlayer();
+    const human = Object.assign(createHumanPlayer(), {
+      color: white ? ("black" as const) : ("white" as const),
+    });
     const game = createGame({
       maxIllegalAttempts: {
         ...(white && { white: maxIllegalAttempts }),

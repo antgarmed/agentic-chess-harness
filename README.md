@@ -4,7 +4,7 @@ A harness for LLMs to play chess without a chess engine choosing their moves. Th
 the game state, enforces the rules and gives the model its context and tools. The model alone
 picks the moves.
 
-**Status:** early. In the terminal, you play white against a model, or you watch two models play.
+**Status:** early. In the terminal, you play against a model, or you watch two models play.
 
 ## Requirements
 
@@ -54,9 +54,9 @@ from 136 columns on, if the board and the figures under it fit in height.
 When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
 the server reports them. The reasoning tokens are shown apart, as a part of the output ones.
 
-## Two models
+## Players
 
-Name the players in the configuration and choose a color for each:
+Name the players in the configuration:
 
 ```toml
 [players.qwen]
@@ -69,9 +69,21 @@ provider = "google"
 model = "gemma-4-31b-it"
 ```
 
-```sh
-bun run start --white qwen --black gemma
-```
+Then choose who takes each side with `--white` and `--black`. A side left out is yours, and `human`
+names you:
+
+| Command                                    | Who plays                                        |
+| ------------------------------------------ | ------------------------------------------------ |
+| `bun run start`                            | you, as White, against the model of `[defaults]` |
+| `bun run start --black qwen`               | you, as White, against `qwen`                    |
+| `bun run start --white qwen`               | you, as Black, against `qwen`                    |
+| `bun run start --black human`              | you, as Black, against the model of `[defaults]` |
+| `bun run start --white qwen --black gemma` | `qwen` against `gemma`, while you watch          |
+
+With black, you see the board from your side and the model opens the game. `/new` keeps the sides.
+No player can be called `human`.
+
+## Two models
 
 Each `provider` is a `[providers.<name>]` of the same file, and `[game]` applies to both players. A
 game between two players does not need `[defaults]`. The
@@ -220,10 +232,9 @@ the game.
 
 ## Limitations
 
-- Against a model you always play white. Players are chosen at start; restart to change them.
+- Sides and players are chosen at start; restart to change them.
 - A saved game can't be resumed, and there is no PGN export yet.
 - The model has one tool, `play_move`. It cannot query the board yet.
-- You can't write to the model.
 - The whole conversation is sent on every request, so local servers need a context large enough
   for a full game (Ollama's default may be too small).
 - Threefold repetition and the fifty-move rule end the game at once, without a claim.

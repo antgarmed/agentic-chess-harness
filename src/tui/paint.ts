@@ -97,8 +97,8 @@ export function figureLines(
 }
 
 /** The figures of the one model of a game, on one line if `width` characters take them. */
-export function tallyLines({ move, black }: Figures, width: number): Line[] {
-  const { rejected, inputTokens, outputTokens, reasoningTokens } = black.model ?? {};
+export function tallyLines({ move, white, black }: Figures, width: number): Line[] {
+  const { rejected, inputTokens, outputTokens, reasoningTokens } = white.model ?? black.model ?? {};
   const figure = (label: string, value: number | undefined): Line => [
     { text: `${label} `, tone: "dim" },
     { text: String(value ?? "–") },

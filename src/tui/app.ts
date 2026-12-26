@@ -211,10 +211,17 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     }
   }
 
+  /** The sides as they sit at the board: the user's at the bottom. */
+  function seats({ user, white, black }: Figures): [Figures["white"], Figures["black"]] {
+    return user === "black" ? [white, black] : [black, white];
+  }
+
   function drawBoardView(figured: Figures): void {
-    bigBoard.content = bigBoardText(session.match.snapshot().game.fen, figured.lastMove);
-    opponent.content = paint([sideLine(figured.black)]);
-    player.content = paint([sideLine(figured.white)]);
+    const { fen } = session.match.snapshot().game;
+    bigBoard.content = bigBoardText(fen, figured.lastMove, figured.user);
+    const [above, below] = seats(figured);
+    opponent.content = paint([sideLine(above)]);
+    player.content = paint([sideLine(below)]);
     // Two borders and at least one move.
     movesBox.height = Math.max(1, Math.min(MOVE_ROWS, Math.ceil(figured.moves.length / 2))) + 2;
     moves.content = paint(moveRows(figured.moves));
@@ -241,9 +248,10 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     board.width = size.width;
     board.height = size.height;
     const { fen } = session.match.snapshot().game;
-    board.content = (drawn ? bigBoardText : boardText)(fen, figured.lastMove);
-    top.content = paint([sideLine(figured.black)]);
-    bottom.content = paint([sideLine(figured.white)]);
+    board.content = (drawn ? bigBoardText : boardText)(fen, figured.lastMove, figured.user);
+    const [above, below] = seats(figured);
+    top.content = paint([sideLine(above)]);
+    bottom.content = paint([sideLine(below)]);
     figures.marginTop = numbered ? 1 : 0;
     figures.content = paint(figureLines(figured, size.width, numbered));
   }

@@ -46,7 +46,9 @@ const COMMANDS: readonly Command[] = [
     name: "/resign",
     description: "Give up this one",
     only: "human",
-    run: ({ session }) => session.match.resign("white"),
+    run: ({ session }) => {
+      if (session.human) session.match.resign(session.human.color);
+    },
   },
   {
     name: "/say",
