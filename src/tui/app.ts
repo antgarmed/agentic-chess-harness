@@ -169,7 +169,8 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     const { comment, warning } = figured;
     saysBox.title = warning === undefined && comment ? `${comment.name} says` : "";
     saysBox.height = COMMENT_LINES + 2;
-    says.content = warning === undefined ? (comment?.text ?? "") : `! ${warning}`;
+    const said = comment?.asked === undefined ? "" : `You: ${comment.asked}\n`;
+    says.content = warning === undefined ? `${said}${comment?.text ?? ""}` : `! ${warning}`;
     tally.content = paint(figureLines(figured, renderer.width - BIG_BOARD.width - 2));
     // The moves take the rows that the rest of the column leaves.
     const taken = COMMENT_LINES + 2 + 5 + view.statusHeight() + view.commands(input.value).length;
@@ -234,6 +235,8 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     transcript.visible = !other;
     panel.visible = !other;
     prompt.border = full;
+    // On the border, so that it takes no row.
+    prompt.title = full ? view.hint(input.value) : "";
     prompt.paddingLeft = full ? 1 : 0;
     keys.visible = full;
     keys.content = [
@@ -351,7 +354,8 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   });
   // Keeps the seconds of a request moving while nothing else happens.
   const clock = setInterval(() => {
-    if (session.match.snapshot().activity) draw();
+    const { activity, replying } = session.match.snapshot();
+    if (activity || replying) draw();
   }, 1000);
   renderer.once("destroy", () => {
     clearInterval(clock);

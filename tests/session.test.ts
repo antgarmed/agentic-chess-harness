@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createMockProvider } from "../src/llm/index.ts";
 import { createSessionFactory } from "../src/session.ts";
 
@@ -99,4 +102,33 @@ test("tells each model its own goal", async () => {
     (provider.requests[0]?.messages[0] as { content: string }).content;
   expect(prompt(white)).toContain("Your goal is to win the game.");
   expect(prompt(black)).toContain("Your goal is to play chess.");
+});
+
+test("saves a message of the user and its answer in the game file", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "ach-chat-"));
+  const provider = createMockProvider([{ text: "Hi!", toolCalls: [] }]);
+  const session = createSessionFactory({
+    models: { black: { provider, model: "m" } },
+    maxIllegalAttempts: 3,
+    record: { directory, version: "0" },
+  })();
+  session.match.start();
+  session.match.say("black", "hello");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  session.match.dispose();
+
+  const [file = ""] = readdirSync(directory);
+  const lines = readFileSync(join(directory, file), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { type: string; text?: string });
+  rmSync(directory, { recursive: true });
+  expect(lines.map(({ type }) => type)).toEqual([
+    "game_started",
+    "chat",
+    "model_request",
+    "model_response",
+    "comment",
+  ]);
+  expect(lines[1]?.text).toBe("hello");
 });

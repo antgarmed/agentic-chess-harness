@@ -130,6 +130,44 @@ export function legalMoves(fen: string): string[] {
   return new Chess(fen).moves().sort();
 }
 
+const CASTLE = /^[O0o]-?[O0o](-?[O0o])?$/;
+
+/** A move as typed, without what says nothing about which one is meant. */
+function plainMove(input: string): string {
+  // Check, mate, annotation and en passant marks add nothing, so they may be wrong or missing.
+  return (
+    input
+      .trim()
+      // A move number, as in `6...Nf6` or `6. Nf6`. It says nothing about which move is meant.
+      .replace(/^(?:\d+\s*(?:\.(?:\s*(?:\.\.\.?|…))?|…(?:\s*\.\.\.)?)|\.\.\.|…)\s*/, "")
+      // Figurines of either color stand for their letter.
+      .replace(/[♔-♟]/g, (figurine) => "KQRBNPKQRBNP"[figurine.charCodeAt(0) - 0x2654] ?? figurine)
+      .replace(/(\s*e\.p\.)?[+#!?.]*$/, "")
+      // A space may separate two full squares, as in `Ng8 f6`.
+      .replace(/^([KQRBNPkqrnp]?[a-h][1-8]) +(?=[a-h][1-8])/, "$1")
+  );
+}
+
+/**
+ * Piece, origin file and rank, capture or dash, target and promotion. A lowercase `b` is always the
+ * pawn file, never a bishop.
+ */
+function parseMove(text: string): RegExpExecArray | null {
+  return /^([KQRBNPkqrnp])?([a-h])?([1-8])?([x-])?([a-h][1-8])(?:=?([QRBNqrbn]))?$/.exec(
+    // All capitals can only be coordinates, as in `E2E4`.
+    /^([A-H][1-8]){2}[QRBN]?$/.test(text) ? text.toLowerCase() : text,
+  );
+}
+
+/**
+ * Whether `input` is written as a move, legal or not, in any of the spellings the referee reads. It
+ * lets an interface tell a move from other text.
+ */
+export function isMoveNotation(input: string): boolean {
+  const text = plainMove(input);
+  return CASTLE.test(text) || parseMove(text) !== null;
+}
+
 /**
  * Accepts any spelling of a legal move whose intent is unequivocal, and nothing else: a hint that is
  * wrong, two possible moves or surrounding text are rejected. Only the legal moves are considered.
@@ -137,29 +175,15 @@ export function legalMoves(fen: string): string[] {
  * promotes to a knight when no piece is named.
  */
 function findMove(legal: Move[], input: string): Move | "illegal_move" | "promotion_required" {
-  // Check, mate, annotation and en passant marks add nothing, so they may be wrong or missing.
-  const text = input
-    .trim()
-    // A move number, as in `6...Nf6` or `6. Nf6`. It says nothing about which move is meant.
-    .replace(/^(?:\d+\s*(?:\.(?:\s*(?:\.\.\.?|…))?|…(?:\s*\.\.\.)?)|\.\.\.|…)\s*/, "")
-    // Figurines of either color stand for their letter.
-    .replace(/[♔-♟]/g, (figurine) => "KQRBNPKQRBNP"[figurine.charCodeAt(0) - 0x2654] ?? figurine)
-    .replace(/(\s*e\.p\.)?[+#!?.]*$/, "")
-    // A space may separate two full squares, as in `Ng8 f6`.
-    .replace(/^([KQRBNPkqrnp]?[a-h][1-8]) +(?=[a-h][1-8])/, "$1");
+  const text = plainMove(input);
 
-  const castle = /^[O0o]-?[O0o](-?[O0o])?$/.exec(text);
+  const castle = CASTLE.exec(text);
   if (castle) {
     const san = castle[1] ? "O-O-O" : "O-O";
     return legal.find((move) => move.san.replace(/[+#]$/, "") === san) ?? "illegal_move";
   }
 
-  // Piece, origin file and rank, capture or dash, target and promotion. A lowercase `b` is always
-  // the pawn file, never a bishop.
-  const parts = /^([KQRBNPkqrnp])?([a-h])?([1-8])?([x-])?([a-h][1-8])(?:=?([QRBNqrbn]))?$/.exec(
-    // All capitals can only be coordinates, as in `E2E4`.
-    /^([A-H][1-8]){2}[QRBN]?$/.test(text) ? text.toLowerCase() : text,
-  );
+  const parts = parseMove(text);
   if (!parts) return "illegal_move";
   const [, letter, file, rank, mark, to = "", promotion] = parts;
   const piece = letter?.toLowerCase();

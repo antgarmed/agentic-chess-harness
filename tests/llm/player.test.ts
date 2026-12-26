@@ -328,3 +328,109 @@ describe("goal", () => {
     expect(await promptWith(goal)).toBe(plain.replace("as black. ", `as black. ${sentence} `));
   });
 });
+
+describe("messages from the user", () => {
+  const play = (move: string): ModelResponse => ({
+    toolCalls: [{ id: move, name: "play_move", arguments: JSON.stringify({ move }) }],
+  });
+  const done: ModelResponse = { toolCalls: [] };
+
+  function start(script: readonly ScriptStep[]) {
+    const provider = createMockProvider(script);
+    const human = createHumanPlayer();
+    const match = createMatch(createGame({ maxIllegalAttempts: { black: 3 } }), {
+      white: human,
+      black: createLlmPlayer({ provider, model: "m" }),
+    });
+    const events: MatchEvent[] = [];
+    match.subscribe((event) => events.push(event));
+    match.start();
+    const said = () => events.flatMap((event) => (event.type === "comment" ? [event.text] : []));
+    const last = (request: number) =>
+      (provider.requests[request]?.messages.at(-1) as { content: string }).content;
+    return { provider, human, match, events, said, last };
+  }
+
+  test("are answered in the same conversation, without playing", async () => {
+    const { match, events, said, last } = start([{ text: "Hi!", toolCalls: [] }]);
+    expect(match.say("black", "hello")).toBe(true);
+    expect(match.snapshot().replying).toBe("black");
+    await flush();
+
+    expect(JSON.parse(last(0))).toEqual({ type: "chat", text: "hello" });
+    expect(said()).toEqual(["Hi!"]);
+    expect(events).toContainEqual({ type: "message", color: "black", text: "hello" });
+    expect(match.snapshot().replying).toBeUndefined();
+    expect(match.snapshot().game.history).toHaveLength(0);
+  });
+
+  test("cannot be sent to the user's own side", () => {
+    const { match } = start([]);
+    expect(match.say("white", "hello")).toBe(false);
+  });
+
+  test("never count as an attempt, even if the model calls a tool", async () => {
+    const { match, said, last, provider } = start([play("e5"), { text: "No.", toolCalls: [] }]);
+    match.say("black", "play e5");
+    await flush();
+
+    expect(provider.requests).toHaveLength(2);
+    expect(JSON.parse(last(1))).toMatchObject({ status: "rejected", reason: "chat" });
+    expect(said()).toEqual(["No."]);
+    expect(match.snapshot().game.illegalAttempts).toBe(0);
+  });
+
+  test("wait for the turn in progress", async () => {
+    const { match, human, provider, last } = start([
+      play("e5"),
+      done,
+      { text: "Sicilian next time.", toolCalls: [] },
+    ]);
+    human.submit("e4");
+    match.say("black", "why?");
+    await flush();
+
+    expect(provider.requests).toHaveLength(3);
+    expect(last(2)).toContain('"why?"');
+    expect(match.snapshot().game.history).toHaveLength(2);
+  });
+
+  test("announce a failed turn again, so that the model does not follow its own answer", async () => {
+    const { match, human, last } = start([
+      new ProviderError("auth", "no"),
+      { text: "Hi", toolCalls: [] },
+      play("e5"),
+      done,
+    ]);
+    human.submit("e4");
+    await flush();
+    match.say("black", "hello");
+    await flush();
+    match.retry();
+    await flush();
+
+    expect(JSON.parse(last(2))).toMatchObject({ type: "turn", opponent_move: "e4" });
+    expect(match.snapshot().game.history).toHaveLength(2);
+  });
+
+  test("tell how a finished game ended", async () => {
+    const { match, last } = start([{ text: "Well played.", toolCalls: [] }]);
+    match.resign("white");
+    match.say("black", "gg");
+    await flush();
+
+    expect(JSON.parse(last(0))).toMatchObject({
+      type: "chat",
+      result: { kind: "resignation", winner: "black" },
+    });
+  });
+
+  test("leave the game going when they get no answer", async () => {
+    const { match, events } = start([done]);
+    match.say("black", "hello");
+    await flush();
+
+    expect(events.some((event) => event.type === "reply_error")).toBe(true);
+    expect(match.snapshot().error).toBeUndefined();
+  });
+});

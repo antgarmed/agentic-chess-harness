@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createGame, type Game } from "../../src/core/index.ts";
+import { createGame, isMoveNotation, type Game } from "../../src/core/index.ts";
 
 function play(game: Game, moves: string): void {
   for (const move of moves.split(" ")) {
@@ -227,3 +227,17 @@ describe("move limit", () => {
     expect(game.snapshot().outcome).toEqual({ kind: "checkmate", winner: "black" });
   });
 });
+
+test.each(["e4", "1. e4", "e2-e4", "g1 f3", "O-O", "0-0-0", "e8=Q", "♘f3", "E2E4", "e4?"])(
+  "reads %p as written like a move",
+  (text) => {
+    expect(isMoveNotation(text)).toBe(true);
+  },
+);
+
+test.each(["hello", "Nf3 is good", "¿e4?", "why e4", "Cf3", "e44", "Nf9"])(
+  "does not read %p as written like a move",
+  (text) => {
+    expect(isMoveNotation(text)).toBe(false);
+  },
+);

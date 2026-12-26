@@ -27,7 +27,7 @@ export interface GameRecorder {
    * sides apart.
    */
   provider(provider: ModelProvider, color: Color): ModelProvider;
-  /** Records the moves, rejections, comments and result of `match`. Call it before it starts. */
+  /** Records the moves, rejections, messages, comments and result of `match`. Call it before it starts. */
   watch(match: Match): void;
   /** The error that stopped the recording, if any. */
   failure(): Error | undefined;
@@ -151,6 +151,8 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
             reason,
             ...(attemptsLeft !== undefined && { attemptsLeft }),
           });
+        } else if (event.type === "message") {
+          write({ type: "chat", color: event.color, text: event.text });
         } else if (event.type === "comment") {
           write({ type: "comment", color: event.color, text: event.text });
         }

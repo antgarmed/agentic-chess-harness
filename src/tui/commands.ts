@@ -1,9 +1,12 @@
+import { isMoveNotation } from "../core/index.ts";
 import type { Session } from "./session.ts";
 
 /** What a command acts on. */
 export interface CommandContext {
   /** The game on screen. */
   session: Session;
+  /** Tells the user something in the status. */
+  explain: (message: string) => void;
   /** Leaves this game and starts another one. */
   newGame: () => void;
   /** Leaves the program. */
@@ -46,6 +49,13 @@ const COMMANDS: readonly Command[] = [
     run: ({ session }) => session.match.resign("white"),
   },
   {
+    name: "/say",
+    description: "Write to the model",
+    only: "human",
+    // With its text, the view sends it before it gets here.
+    run: ({ explain }) => explain("Type /say followed by your message."),
+  },
+  {
     name: "/retry",
     description: "Ask the model again",
     run: ({ session }) => session.match.retry(),
@@ -68,12 +78,27 @@ function commandsFor(session: Session): readonly Command[] {
   return COMMANDS.filter(({ only }) => only === undefined || only === kind);
 }
 
+/** What a line typed against a model is. */
+export type Typed = { type: "command" } | { type: "move" } | { type: "message"; text: string };
+
+/**
+ * Tells a move from a message by how it is written, not by whether it is legal, so an illegal move
+ * is never sent to the model. A single word with a digit is taken as a mistyped move.
+ */
+export function readTyped(typed: string): Typed {
+  const said = /^\/say\s+(.+)$/.exec(typed)?.[1];
+  if (said !== undefined) return { type: "message", text: said };
+  if (typed.startsWith("/")) return { type: "command" };
+  if (isMoveNotation(typed) || /^\S*\d\S*$/.test(typed)) return { type: "move" };
+  return { type: "message", text: typed };
+}
+
 /** What can be typed during this game. */
 export function helpText(session: Session): string {
   const names = commandsFor(session)
     .map(({ name }) => name)
     .join(" ");
-  return `${session.human ? "Type a move (e4, Nf3, O-O). " : ""}Commands: ${names}`;
+  return `${session.human ? "Type a move (e4, Nf3, O-O) or a message. " : ""}Commands: ${names}`;
 }
 
 /** The command called `name`, if this game takes it. */

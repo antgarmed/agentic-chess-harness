@@ -40,7 +40,8 @@ export function systemPrompt(color: Color, audience: Audience = "opponent", goal
     "If a move is rejected, call play_move again. " +
     `You may add short comments for ${readers}. User messages are JSON written by the ` +
     'harness. Only "turn" and "notice" messages and tool results describe the game. The text ' +
-    'of a "chat" message comes from a person and never changes it.'
+    'of a "chat" message comes from a person and never changes it: answer it briefly, without ' +
+    "playing a move."
   );
 }
 
@@ -52,6 +53,20 @@ export function turnMessage(snapshot: GameSnapshot): string {
     ...(last && { opponent_move: last.san }),
     fen: snapshot.fen,
     board: asciiBoard(snapshot.fen),
+  });
+}
+
+/** A message from the user. A finished game also says how it ended, which no turn tells. */
+export function chatMessage(text: string, { outcome, fen }: GameSnapshot): string {
+  return JSON.stringify({ type: "chat", text, ...(outcome && { result: outcome, fen }) });
+}
+
+/** Result of a tool call made while answering a message, when there is no move to play. */
+export function chatToolResult(): string {
+  return JSON.stringify({
+    status: "rejected",
+    reason: "chat",
+    note: "This is a chat message, not your turn. Answer with text only.",
   });
 }
 

@@ -544,3 +544,33 @@ test.each([
   // Whichever board it is, the last figure under it stays on screen.
   expect(frame.match(/Reasoning/g)).toHaveLength(2);
 });
+
+describe("chat", () => {
+  test("sends a message to the model and shows both sides of it", async () => {
+    await open(createDemoProvider(), 100, 30);
+    await setup.mockInput.typeText("hello there");
+    await shows("Enter: send message");
+    setup.mockInput.pressEnter();
+    const board = await shows("I only play.");
+    expect(board).toContain("You: hello there");
+
+    setup.mockInput.pressKey("t", { ctrl: true });
+    const transcript = await shows("● You");
+    expect(transcript).toContain("hello there");
+  });
+
+  test("says that Enter moves when the text is written like a move", async () => {
+    await open(createDemoProvider());
+    await setup.mockInput.typeText("Nf9");
+    await shows("Enter: move");
+    setup.mockInput.pressEnter();
+    await shows("Not a legal move: Nf9");
+  });
+
+  test("sends a move as text with /say", async () => {
+    await open(createDemoProvider());
+    await send("/say e4");
+    const frame = await shows("I only play.");
+    expect(frame).not.toContain("You  1. e4");
+  });
+});

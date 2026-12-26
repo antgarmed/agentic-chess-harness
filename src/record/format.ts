@@ -76,5 +76,7 @@ export type GameLine =
       reason: RejectionReason;
       attemptsLeft?: number;
     }
+  /** What the user said to the model of `color`. Its answer is a `comment`. */
+  | { type: "chat"; color: Color; text: string }
   | { type: "comment"; color: Color; text: string }
   | { type: "game_finished"; outcome: Outcome; fen: string };
