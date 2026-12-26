@@ -356,6 +356,7 @@ test("shows a game between two models and takes no moves", async () => {
   wait.resolve();
   const frame = await shows("White wins by illegal attempts");
   expect(frame).toContain("★ Wins");
+  expect(frame).toContain("✗ Lost");
   expect(frame).toMatch(/Rejected +1 /);
 });
 
@@ -379,6 +380,7 @@ test("watches two models in the match center, with Ctrl+T for the transcript", a
     }),
   });
   const center = await shows("No result");
+  expect(center.split("= No winner")).toHaveLength(3);
   for (const text of ["qwen", "gemma", "Last move", "Game", "I am the offline mock", "1. "]) {
     expect(center).toContain(text);
   }
@@ -495,4 +497,50 @@ test("shows nobody thinking once a game between two models has paused", async ()
   const frame = await shows("Type /resume");
   expect(frame).not.toContain("Thinking");
   expect(frame.match(/‖ Paused/g)).toHaveLength(2);
+});
+
+test("scrolls the remarks of the match center", async () => {
+  setup = await createTestRenderer({ width: 80, height: 24 });
+  const says = Array.from({ length: 20 }, (_, index) => ({
+    text: `remark-${index}.`,
+    toolCalls: [],
+  }));
+  mountApp(setup.renderer, {
+    title: "test",
+    newSession: createSessionFactory({
+      models: {
+        white: { provider: createMockProvider(says), model: "a" },
+        black: { provider: createDemoProvider(), model: "b" },
+      },
+      maxIllegalAttempts: says.length,
+    }),
+  });
+  expect(await shows("Black wins")).not.toContain("remark-0.");
+  for (let page = 0; page < 20; page++) setup.mockInput.pressKey("\x1b[5~");
+  expect(await shows("remark-0.")).not.toContain("remark-19.");
+  for (let page = 0; page < 20; page++) setup.mockInput.pressKey("\x1b[6~");
+  await shows("remark-19.");
+});
+
+test.each([
+  [136, 42, true],
+  [135, 42, false],
+  [136, 41, false],
+])("draws the pieces beside the transcript at %ix%i: %p", async (width, height, drawn) => {
+  setup = await createTestRenderer({ width, height });
+  const model = (name: string) => ({ provider: createDemoProvider(), model: name });
+  mountApp(setup.renderer, {
+    title: "test",
+    newSession: createSessionFactory({
+      models: { white: model("qwen"), black: model("gemma") },
+      maxIllegalAttempts: 3,
+      maxMoves: 1,
+    }),
+  });
+  await shows("No result");
+  setup.mockInput.pressKey("t", { ctrl: true });
+  const frame = await shows("play_move(");
+  expect(frame.includes("▀")).toBe(drawn);
+  // Whichever board it is, the last figure under it stays on screen.
+  expect(frame.match(/Reasoning/g)).toHaveLength(2);
 });

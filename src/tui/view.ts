@@ -42,7 +42,7 @@ export interface Figures {
   moves: readonly string[];
   /** The last thing a model said. */
   comment?: { name: string; text: string };
-  /** The latest remarks of the models, oldest first. */
+  /** The remarks of the models, oldest first. */
   remarks: readonly Remark[];
   /** Whether no new turn will be given until the game is resumed. */
   paused: boolean;
@@ -111,8 +111,6 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   const remarks: Remark[] = [];
   const remark = (color: Color, text: string, refused = false) => {
     remarks.push({ name: name(color), color, text, refused });
-    // Only the end is ever shown.
-    if (remarks.length > 50) remarks.shift();
   };
   /** The failed request that is waiting to be sent again. */
   let retry: PendingRetry | undefined;

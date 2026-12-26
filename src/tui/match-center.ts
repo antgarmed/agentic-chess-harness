@@ -1,6 +1,11 @@
 /** The view of a game between two models: a card for each side, the board and what they say. */
-import { BoxRenderable, type RenderContext, TextRenderable } from "@opentui/core";
-import { BIG_BOARD, bigBoardText, boardText } from "./board.ts";
+import {
+  BoxRenderable,
+  type RenderContext,
+  ScrollBoxRenderable,
+  TextRenderable,
+} from "@opentui/core";
+import { BIG_BOARD, bigBoardText, boardText, SMALL_BOARD } from "./board.ts";
 import { paint } from "./paint.ts";
 import type { Line } from "./text.ts";
 import type { Figures, Side } from "./view.ts";
@@ -10,8 +15,6 @@ export const MATCH_CENTER = { width: 80, height: 24 };
 
 /** From this size on the pieces are drawn. */
 const DRAWN = { width: 106, height: 38 };
-/** The letter board, rank and file names included. */
-const SMALL_BOARD = { width: 27, height: 9 };
 
 /** The colours the view shares with the rest of the screen. */
 export interface MatchCenterColors {
@@ -29,6 +32,8 @@ export interface MatchCenter {
    * @param height The rows it may take, the header of the program not included.
    */
   update(figures: Figures, fen: string, width: number, height: number, rows: number): void;
+  /** Scrolls the remarks of the game panel by `pages` of its height, up when negative. */
+  scroll(pages: number): void;
 }
 
 /** Cuts `text` to one line of at most `width` characters. */
@@ -41,10 +46,10 @@ function clip(text: string, width: number): string {
 
 function state(side: Side, { over, winner, paused }: Figures): Line {
   if (over) {
-    if (!winner) return [{ text: "No winner", tone: "dim" }];
+    if (!winner) return [{ text: "= No winner", tone: "dim" }];
     return winner === side.color
       ? [{ text: "★ Wins", tone: "good", bold: true }]
-      : [{ text: "Lost", tone: "dim" }];
+      : [{ text: "✗ Lost", tone: "bad" }];
   }
   if (side.active) return [{ text: "● Thinking", tone: "busy", bold: true }];
   return paused ? [{ text: "‖ Paused", tone: "white" }] : [{ text: "○ Waiting", tone: "dim" }];
@@ -107,17 +112,30 @@ export function createMatchCenter(ctx: RenderContext, colors: MatchCenterColors)
   };
   const board = new TextRenderable(ctx, { ...SMALL_BOARD, flexShrink: 0 });
   const game = titled("Game");
-  const talk = new TextRenderable(ctx, { content: "" });
+  game.flexDirection = "column";
+  // The moves and a rule stay in place above the remarks, which scroll.
+  const head = new TextRenderable(ctx, { content: "", height: 2, flexShrink: 0 });
+  const talk = new ScrollBoxRenderable(ctx, {
+    flexShrink: 0,
+    stickyScroll: true,
+    stickyStart: "bottom",
+  });
+  const log = new TextRenderable(ctx, { content: "" });
 
   cards.white.add(texts.white);
   cards.black.add(texts.black);
   for (const part of [cards.white, board, cards.black]) top.add(part);
+  talk.add(log);
+  game.add(head);
   game.add(talk);
   box.add(top);
   box.add(game);
 
   return {
     box,
+    scroll(pages) {
+      talk.scrollBy(pages * talk.height);
+    },
     update(figures, fen, width, height, rows) {
       const drawn = width >= DRAWN.width && rows >= DRAWN.height;
       const size = drawn ? BIG_BOARD : SMALL_BOARD;
@@ -136,26 +154,30 @@ export function createMatchCenter(ctx: RenderContext, colors: MatchCenterColors)
       game.height = space;
       const inner = width - 4;
       const room = Math.max(0, space - 4);
+      talk.visible = room > 0;
+      talk.height = room;
+      // The scroll bar takes the last column.
+      const line = inner - 1;
       // The names take the column of the longest, up to a limit.
       const { white, black } = figures;
       const column = Math.min(14, Math.max(white.name.length, black.name.length)) + 2;
-      const remarks = figures.remarks
-        .slice(figures.remarks.length - room)
-        .map(({ name, color, text, refused }): Line => [
-          {
-            text: clip(name, column - 2).padEnd(column),
-            tone: refused ? "bad" : color,
-            bold: true,
-          },
-          { text: clip(text, inner - column) },
-        ]);
-      talk.content = paint([
+      const remarks = figures.remarks.map(({ name, color, text, refused }): Line => [
+        {
+          text: clip(name, column - 2).padEnd(column),
+          tone: refused ? "bad" : color,
+          bold: true,
+        },
+        { text: clip(text, line - column) },
+      ]);
+      head.content = paint([
         moveList(figures.moves, inner),
         [{ text: "─".repeat(inner), tone: "dim" }],
-        ...(figures.warning === undefined
-          ? remarks
-          : [[{ text: clip(`! ${figures.warning}`, inner), tone: "bad" as const }]]),
       ]);
+      // A warning goes last, where the panel stays unless the user scrolls up.
+      if (figures.warning !== undefined) {
+        remarks.push([{ text: clip(`! ${figures.warning}`, line), tone: "bad" }]);
+      }
+      log.content = paint(remarks);
     },
   };
 }

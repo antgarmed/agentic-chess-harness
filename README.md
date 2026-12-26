@@ -39,7 +39,9 @@ Against a model, a terminal of 96x28 or more shows a big board with drawn pieces
 last comment, and Ctrl+T changes between it and the transcript.
 
 Two models are watched, from 80x24 on, in a match center with a card for each side, the board and
-what they say, and Ctrl+T changes to the transcript too. From 106x38 on its pieces are drawn.
+what they say, and Ctrl+T changes to the transcript too. From 106x38 on its pieces are drawn. What
+they say scrolls with the mouse wheel or PgUp and PgDn. Beside the transcript, the pieces are drawn
+from 136 columns on, if the board and the figures under it fit in height.
 
 When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
 the server reports them. The reasoning tokens are shown apart, as a part of the output ones.
