@@ -231,6 +231,16 @@ describe("game file", () => {
   });
 });
 
+describe("game file lines", () => {
+  test("hold only the fields of their type", async () => {
+    const answer = { ...move("1", "e5"), internal: "not part of the format" };
+    open(createMockProvider([answer, { toolCalls: [] }])).human?.submit("e4");
+    await settle();
+    const response = lines().find((line) => line["type"] === "model_response") ?? {};
+    expect(Object.keys(response)).toEqual(["type", "time", "color", "toolCalls", "ms"]);
+  });
+});
+
 describe("streamed answers", () => {
   const event = (delta: object, finish?: string) =>
     `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`;

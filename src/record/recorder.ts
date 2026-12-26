@@ -3,19 +3,14 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Color, Match, MatchEvent } from "../core/index.ts";
 import { ProviderError, type ModelProvider } from "../llm/index.ts";
-
-/** Version of the file format. It changes when an existing line changes its meaning. */
-export const LOG_VERSION = 1;
+import { type GameHeader, type GameLine, LOG_VERSION } from "./format.ts";
 
 /** Where and what to record. */
 export interface RecorderOptions {
   /** Folder of the game files. Created when the first one is written. */
   directory: string;
-  /**
-   * What identifies the game, such as players, model and settings. It goes in the first line and
-   * must never hold credentials.
-   */
-  header: Readonly<Record<string, unknown>>;
+  /** What identifies the game. It goes in the first line. */
+  header: GameHeader;
 }
 
 /**
@@ -48,10 +43,10 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
   let pending: string[] | undefined = [];
   let failure: Error | undefined;
 
-  function write(type: string, data: Readonly<Record<string, unknown>>, time?: string): void {
+  function write({ type, ...data }: GameLine, time = new Date().toISOString()): void {
     if (failure) return;
     try {
-      const line = `${JSON.stringify({ type, time: time ?? new Date().toISOString(), ...data })}\n`;
+      const line = `${JSON.stringify({ type, time, ...data })}\n`;
       if (pending) {
         pending.push(line);
         if (type !== "move_played" && type !== "model_request") return;
@@ -66,7 +61,19 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
     }
   }
 
-  write("game_started", { v: LOG_VERSION, ...header }, started);
+  const { version, fen, white, black, maxMoves } = header;
+  write(
+    {
+      type: "game_started",
+      v: LOG_VERSION,
+      version,
+      fen,
+      white,
+      black,
+      ...(maxMoves !== undefined && { maxMoves }),
+    },
+    started,
+  );
 
   return {
     provider(provider, color) {
@@ -76,7 +83,8 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
       return {
         async complete(request, signal, onProgress) {
           const fresh = request.messages.slice(recorded);
-          write("model_request", {
+          write({
+            type: "model_request",
             color,
             // Answers of the model are already there, as `model_response`.
             messages: fresh.filter((message) => message.role !== "assistant"),
@@ -90,17 +98,29 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
           // Written as soon as it happens: on quit the process may not wait for the provider.
           const cancel = () => {
             settled = true;
-            write("model_error", { color, code: "cancelled", ms: ms() });
+            write({ type: "model_error", color, code: "cancelled", ms: ms() });
           };
           signal.addEventListener("abort", cancel, { once: true });
 
           try {
             const response = await provider.complete(request, signal, onProgress);
-            if (!settled) write("model_response", { color, ...response, ms: ms() });
+            if (!settled) {
+              const { text, toolCalls, providerData, usage } = response;
+              write({
+                type: "model_response",
+                color,
+                ...(text !== undefined && { text }),
+                toolCalls,
+                ...(providerData !== undefined && { providerData }),
+                ...(usage && { usage }),
+                ms: ms(),
+              });
+            }
             return response;
           } catch (error) {
             if (!settled) {
-              write("model_error", {
+              write({
+                type: "model_error",
                 color,
                 ...(error instanceof ProviderError && { code: error.code }),
                 message: error instanceof Error ? error.message : String(error),
@@ -120,16 +140,23 @@ export function createGameRecorder({ directory, header }: RecorderOptions): Game
       match.subscribe((event: MatchEvent) => {
         const { game } = match.snapshot();
         if (event.type === "move") {
-          write("move_played", { color: event.color, ...event.move, fen: game.fen });
+          const { san, uci } = event.move;
+          write({ type: "move_played", color: event.color, san, uci, fen: game.fen });
         } else if (event.type === "rejected") {
-          const { status: _, ...rejection } = event.rejection;
-          write("move_rejected", { color: event.color, input: event.input, ...rejection });
+          const { reason, attemptsLeft } = event.rejection;
+          write({
+            type: "move_rejected",
+            color: event.color,
+            ...(event.input !== undefined && { input: event.input }),
+            reason,
+            ...(attemptsLeft !== undefined && { attemptsLeft }),
+          });
         } else if (event.type === "comment") {
-          write("comment", { color: event.color, text: event.text });
+          write({ type: "comment", color: event.color, text: event.text });
         }
         if (game.outcome && !finished) {
           finished = true;
-          write("game_finished", { outcome: game.outcome, fen: game.fen });
+          write({ type: "game_finished", outcome: game.outcome, fen: game.fen });
         }
       });
     },

@@ -1,5 +1,5 @@
 import type { Color, MatchEvent } from "../core/index.ts";
-import type { PendingRetry } from "../llm/index.ts";
+import type { PendingRetry, TokenUsage } from "../llm/index.ts";
 import {
   findCommand,
   helpText,
@@ -8,7 +8,7 @@ import {
   type CommandContext,
 } from "./commands.ts";
 import { attemptText, refusal, resultText, SIDE } from "./format.ts";
-import type { Session, TokenUsage } from "./session.ts";
+import type { Session } from "./session.ts";
 import type { Line } from "./text.ts";
 import { createTranscript } from "./transcript.ts";
 

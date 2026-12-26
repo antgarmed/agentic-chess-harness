@@ -7,4 +7,5 @@ export * from "./player.ts";
 export { type Goal, GOALS } from "./prompt.ts";
 export * from "./provider.ts";
 export * from "./retry.ts";
+export * from "./usage.ts";
 export type { ConnectionOptions, Fetch } from "./sdk.ts";
