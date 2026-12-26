@@ -9,7 +9,7 @@ import {
 import { BIG_BOARD, bigBoardText, boardText, SMALL_BOARD } from "./board.ts";
 import { systemClipboard, type CopyResult, type CopyText } from "./clipboard.ts";
 import { createMatchCenter, MATCH_CENTER } from "./match-center.ts";
-import { figureLines, menuText, moveRows, paint, sideLine } from "./paint.ts";
+import { figureLines, menuText, moveRows, paint, sideLine, tallyLines } from "./paint.ts";
 import type { Session } from "./session.ts";
 import { createGameView, type Figures, type GameView } from "./view.ts";
 
@@ -33,8 +33,8 @@ const FULL_HEIGHT = 24;
 /** The big board takes its own size, a title, two names and a column of 36 beside it. */
 const BOARD_VIEW_WIDTH = 96;
 const BOARD_VIEW_HEIGHT = BIG_BOARD.height + 3;
-/** Lines of the last comment beside the big board. */
-const COMMENT_LINES = 4;
+/** Moves in sight beside the big board; the rest are a scroll away. */
+const MOVE_ROWS = 4;
 
 /** What the panel takes besides its board: its border and a space on each side. */
 const PANEL_FRAME = 4;
@@ -71,11 +71,28 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
       overflow: "hidden",
     });
   const aside = new BoxRenderable(ctx, { flexDirection: "column", flexGrow: 1, visible: false });
+  // Both follow what is new, unless the user has scrolled up.
+  const following = () => {
+    const box = new ScrollBoxRenderable(ctx, {
+      flexGrow: 1,
+      stickyScroll: true,
+      stickyStart: "bottom",
+    });
+    // A click on it would otherwise take the keyboard from the input.
+    box.focusable = false;
+    return box;
+  };
   const movesBox = titled("Moves");
+  const moveList = following();
   const moves = new TextRenderable(ctx, { content: "" });
-  const saysBox = titled("");
-  const says = new TextRenderable(ctx, { content: "", width: "100%" });
-  const tally = new TextRenderable(ctx, { content: "", flexShrink: 0, height: 4 });
+  // The conversation takes the rows that the rest of the column leaves.
+  const chatBox = titled("Chat");
+  chatBox.flexGrow = 1;
+  chatBox.flexShrink = 1;
+  const chat = following();
+  // A header and a body for each message, so that wrapped lines keep the indentation.
+  const messages: { header: TextRenderable; body: TextRenderable }[] = [];
+  const tally = new TextRenderable(ctx, { content: "", flexShrink: 0 });
   // Under the match center, which takes the whole width: the status and the input.
   const below = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, visible: false });
   const transcript = new ScrollBoxRenderable(ctx, {
@@ -113,9 +130,10 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   const center = createMatchCenter(ctx, { border: BORDER, title: ACCENT });
   transcript.add(log);
   prompt.add(input);
-  movesBox.add(moves);
-  saysBox.add(says);
-  for (const part of [movesBox, saysBox, tally]) aside.add(part);
+  moveList.add(moves);
+  movesBox.add(moveList);
+  chatBox.add(chat);
+  for (const part of [movesBox, chatBox, tally]) aside.add(part);
   for (const part of [opponent, bigBoard, player]) stage.add(part);
   for (const part of [aside, transcript, status, menu, prompt, keys]) talk.add(part);
   for (const part of [top, board, bottom, figures]) panel.add(part);
@@ -162,21 +180,40 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     input.focus();
   }
 
+  function drawChat(said: Figures["chat"]): void {
+    for (const [index, { header, body }] of said.entries()) {
+      let shown = messages[index];
+      if (!shown) {
+        shown = {
+          header: new TextRenderable(ctx, { content: "", marginTop: index > 0 ? 1 : 0 }),
+          body: new TextRenderable(ctx, { content: "", marginLeft: 2 }),
+        };
+        messages.push(shown);
+        chat.add(shown.header);
+        chat.add(shown.body);
+      }
+      shown.header.content = paint([header]);
+      shown.body.content = paint(body);
+      shown.body.visible = body.length > 0;
+    }
+    // Those of a game that was left.
+    for (const { header, body } of messages.splice(said.length)) {
+      header.destroy();
+      body.destroy();
+    }
+  }
+
   function drawBoardView(figured: Figures): void {
     bigBoard.content = bigBoardText(session.match.snapshot().game.fen, figured.lastMove);
     opponent.content = paint([sideLine(figured.black)]);
     player.content = paint([sideLine(figured.white)]);
-    const { comment, warning } = figured;
-    saysBox.title = warning === undefined && comment ? `${comment.name} says` : "";
-    saysBox.height = COMMENT_LINES + 2;
-    const said = comment?.asked === undefined ? "" : `You: ${comment.asked}\n`;
-    says.content = warning === undefined ? `${said}${comment?.text ?? ""}` : `! ${warning}`;
-    tally.content = paint(figureLines(figured, renderer.width - BIG_BOARD.width - 2));
-    // The moves take the rows that the rest of the column leaves.
-    const taken = COMMENT_LINES + 2 + 5 + view.statusHeight() + view.commands(input.value).length;
-    const rows = Math.max(1, renderer.height - 1 - taken - 3 - 1 - 2);
-    movesBox.height = rows + 2;
-    moves.content = paint(moveRows(figured.moves, rows));
+    // Two borders and at least one move.
+    movesBox.height = Math.max(1, Math.min(MOVE_ROWS, Math.ceil(figured.moves.length / 2))) + 2;
+    moves.content = paint(moveRows(figured.moves));
+    drawChat(figured.chat);
+    const lines = tallyLines(figured, renderer.width - BIG_BOARD.width - 2);
+    tally.height = lines.length;
+    tally.content = paint(lines);
   }
 
   function drawPanel(full: boolean, figured: Figures): void {
@@ -239,21 +276,20 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     prompt.title = full ? view.hint(input.value) : "";
     prompt.paddingLeft = full ? 1 : 0;
     keys.visible = full;
-    keys.content = [
-      ...(big ? [] : ["PgUp/PgDn scroll"]),
-      ...(fits ? ["Ctrl+T view"] : []),
-      "Ctrl+C quit",
-    ].join(" · ");
+    const others = [...(fits ? ["Ctrl+T view"] : []), "Ctrl+C quit"].join(" · ");
+    const scroll = `PgUp/PgDn scroll · ${others}`;
+    // The column beside the big board can be too narrow to name every key.
+    keys.content = big && scroll.length > renderer.width - BIG_BOARD.width - 2 ? others : scroll;
     // The whole help does not fit beside the big board.
-    input.placeholder = big ? "Type a move, or / for commands" : view.help;
+    input.placeholder = big ? "Move, message or / for commands" : view.help;
     const figured = view.figures();
     // The cards already count the rejections that follow a result.
     const result = watching && figured.over;
-    const said = view.status();
+    const state = view.status();
     // A result keeps its line, below the one of a copy if there is one.
     const lines = result ? view.statusHeight() - 2 : view.statusHeight();
     status.height = lines;
-    status.content = result ? said.split("\n").slice(0, lines).join("\n") : said;
+    status.content = result ? state.split("\n").slice(0, lines).join("\n") : state;
     drawMenu(full);
     if (big) drawBoardView(figured);
     else if (watching) {
@@ -308,6 +344,8 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   function submit(text: string): void {
     const shown = view;
     let quit = false;
+    // Whatever was being read further up, the answer to this line comes at the end.
+    chat.scrollTo(chat.scrollHeight);
     shown.submit(text, {
       newGame,
       copy: copyFor(shown),
@@ -348,8 +386,9 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
       draw();
     } else if (key.name === "pageup" || key.name === "pagedown") {
       const pages = key.name === "pageup" ? -1 : 1;
+      const shown = stage.visible ? chat : transcript;
       if (center.box.visible) center.scroll(pages);
-      else transcript.scrollBy(pages * transcript.height);
+      else shown.scrollBy(pages * shown.height);
     }
   });
   // Keeps the seconds of a request moving while nothing else happens.

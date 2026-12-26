@@ -1,6 +1,6 @@
 import { bg, bold, fg, StyledText, type TextChunk } from "@opentui/core";
 import type { Command } from "./commands.ts";
-import type { Line, Tone } from "./text.ts";
+import { plainText, type Line, type Tone } from "./text.ts";
 import type { Figures, Side } from "./view.ts";
 
 const TONES: Record<Tone, string> = {
@@ -96,8 +96,32 @@ export function figureLines(
   ];
 }
 
-/** The last `rows` moves of each side, numbered. */
-export function moveRows(moves: readonly string[], rows: number): Line[] {
+/** The figures of the one model of a game, on one line if `width` characters take them. */
+export function tallyLines({ move, black }: Figures, width: number): Line[] {
+  const { rejected, inputTokens, outputTokens, reasoningTokens } = black.model ?? {};
+  const figure = (label: string, value: number | undefined): Line => [
+    { text: `${label} `, tone: "dim" },
+    { text: String(value ?? "–") },
+  ];
+  const reasoning: Line =
+    reasoningTokens === undefined ? [] : [{ text: ` (${reasoningTokens} reasoning)`, tone: "dim" }];
+  const game: Line = [...figure("Move", move), { text: " · " }, ...figure("Rejected", rejected)];
+  const tokens: Line = [
+    ...figure("Tokens in", inputTokens),
+    { text: " · " },
+    ...figure("out", outputTokens),
+    ...reasoning,
+  ];
+  const whole: Line = [...game, { text: " · " }, ...tokens];
+  const fits = (line: Line) => plainText([line]).length <= width;
+  if (fits(whole)) return [whole];
+  if (fits(tokens)) return [game, tokens];
+  // The reasoning, a part of the tokens out, takes a line of its own.
+  return [game, tokens.slice(0, -reasoning.length), [{ text: " ", tone: "dim" }, ...reasoning]];
+}
+
+/** The moves of the game, a numbered line for each pair. */
+export function moveRows(moves: readonly string[]): Line[] {
   const lines: Line[] = [];
   for (let index = 0; index < moves.length; index += 2) {
     lines.push([
@@ -106,5 +130,5 @@ export function moveRows(moves: readonly string[], rows: number): Line[] {
       { text: moves[index + 1] ?? "" },
     ]);
   }
-  return lines.slice(-rows);
+  return lines;
 }

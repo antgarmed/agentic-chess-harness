@@ -7,6 +7,16 @@ interface Turn {
   move?: string;
   /** What happened in the turn, in the order it did. */
   lines: Line[];
+  /** What the model said, a line each, without its calls. */
+  said: Line[];
+}
+
+/** Something somebody said, for a conversation without the calls of the models. */
+export interface Message {
+  /** Who said it, or a warning. */
+  header: Line;
+  /** What was said, without indentation: the screen indents it, wrapped lines too. */
+  body: readonly Line[];
 }
 
 /** The game told turn by turn, like the transcript of an agent with tools. */
@@ -21,12 +31,18 @@ export interface Transcript {
   rejected(color: Color, rejection: Rejected, input?: string, listed?: boolean): void;
   /** What the user said to the model. */
   said(text: string): void;
-  /** What a model said. Blank text is left out. */
-  comment(color: Color, text: string): void;
+  /**
+   * What a model said. Blank text is left out.
+   *
+   * @param reply Whether it answers the user, and so stands apart from any turn.
+   */
+  comment(color: Color, text: string, reply?: boolean): void;
   /** Something about the program rather than the game. */
   warn(message: string): void;
   /** Everything so far, oldest first, with a blank line between turns. */
   lines(): readonly Line[];
+  /** Only what was said, under the names without their moves, and the warnings. */
+  chat(): readonly Message[];
 }
 
 /**
@@ -41,13 +57,13 @@ export function createTranscript(name: (color: Color) => string): Transcript {
   /** The turn of `color` that is going on, or a new one. */
   function turnOf(color: Color): Turn {
     if (current?.color !== color) {
-      current = { color, lines: [] };
+      current = { color, lines: [], said: [] };
       entries.push(current);
     }
     return current;
   }
 
-  function header({ color, move }: Turn): Line {
+  function header(color: Color, move?: string): Line {
     const who = name(color);
     const tone = who === "You" ? "you" : color;
     return [
@@ -87,11 +103,17 @@ export function createTranscript(name: (color: Color) => string): Transcript {
       entries.push([{ text: `  ${text}` }]);
       current = undefined;
     },
-    comment(color, text) {
+    comment(color, text, reply = false) {
       // Some models pad what they say with line breaks. The game file keeps it as it was sent.
       const said = text.trim();
       if (!said) return;
-      turnOf(color).lines.push(...said.split("\n").map((line) => [{ text: `  ${line}` }]));
+      const lines = said.split("\n");
+      // What comes before and after a reply is not part of it.
+      if (reply) current = undefined;
+      const turn = turnOf(color);
+      if (reply) current = undefined;
+      turn.lines.push(...lines.map((line) => [{ text: `  ${line}` }]));
+      turn.said.push(...lines.map((line) => [{ text: line }]));
     },
     warn(message) {
       entries.push([{ text: `! ${message}`, tone: "bad" }]);
@@ -100,8 +122,20 @@ export function createTranscript(name: (color: Color) => string): Transcript {
       return entries.flatMap((entry, index) => [
         // A message of the user stays under its header.
         ...(index > 0 && !headed(entries[index - 1]) ? [[]] : []),
-        ...("color" in entry ? [header(entry), ...entry.lines] : [entry]),
+        ...("color" in entry ? [header(entry.color, entry.move), ...entry.lines] : [entry]),
       ]);
+    },
+    chat() {
+      return entries.flatMap((entry, index): Message[] => {
+        if ("color" in entry) {
+          return entry.said.length ? [{ header: header(entry.color), body: entry.said }] : [];
+        }
+        // The text of a message of the user goes with its header.
+        if (headed(entries[index - 1])) return [];
+        const next = headed(entry) ? (entries[index + 1] as Line) : [];
+        const body = next.map((span) => ({ ...span, text: span.text.slice(2) }));
+        return [{ header: entry, body: body.length ? [body] : [] }];
+      });
     },
   };
 }

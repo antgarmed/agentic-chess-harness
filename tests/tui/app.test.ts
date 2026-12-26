@@ -153,7 +153,9 @@ describe("app", () => {
     await send("e4");
     const board = await shows("I am the offline mock");
     expect(board).toContain("Moves");
-    expect(board).toContain("says");
+    expect(board).toContain("Chat");
+    expect(board).toMatch(/● m +│/);
+    expect(board).not.toContain("● m  1...");
     expect(board).toContain("▀███▀");
     expect(board).not.toContain("play_move");
 
@@ -173,7 +175,7 @@ describe("app", () => {
     await shows("I am the offline mock");
     await setup.mockInput.typeText("/");
     const frame = await shows("Leave ACH");
-    for (const text of ["Moves", "says", "Tokens out", "Your move (white).", "Ctrl+C quit"]) {
+    for (const text of ["Moves", "Chat", "Tokens in", "Your move (white).", "Ctrl+C quit"]) {
       expect(frame).toContain(text);
     }
   });
@@ -552,11 +554,118 @@ describe("chat", () => {
     await shows("Enter: send message");
     setup.mockInput.pressEnter();
     const board = await shows("I only play.");
-    expect(board).toContain("You: hello there");
+    expect(board).toMatch(/● You .*\n.*hello there/);
+    expect(board).toMatch(/● m .*\n.*I am the offline mock\. I only play\./);
 
     setup.mockInput.pressKey("t", { ctrl: true });
-    const transcript = await shows("● You");
+    const transcript = await shows("play");
     expect(transcript).toContain("hello there");
+  });
+
+  /** A model that plays e5 and comments on it, then answers each message with its number. */
+  const talker = () =>
+    createMockProvider([
+      {
+        text: "Here I go.",
+        toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e5"}' }],
+      },
+      { toolCalls: [] },
+      ...Array.from({ length: 12 }, (_, index) => ({ text: `answer-${index}.`, toolCalls: [] })),
+    ]);
+
+  test("keeps the whole conversation beside the big board, and scrolls it", async () => {
+    await open(talker(), 96, 28);
+    await send("e4");
+    const moved = await shows("Here I go.");
+    expect(moved).toContain("● m");
+    expect(moved).not.toContain("1... e5");
+    expect(moved).not.toContain("play_move");
+
+    for (let index = 0; index < 12; index++) {
+      await send(`question ${index}`);
+      await shows(`answer-${index}.`);
+    }
+    expect(setup.captureCharFrame()).not.toContain("Here I go.");
+    for (let page = 0; page < 20; page++) setup.mockInput.pressKey("\x1b[5~");
+    expect(await shows("Here I go.")).not.toContain("answer-11.");
+
+    // A new line brings the end back.
+    await send("e9");
+    await shows("answer-11.");
+  });
+
+  test("shows a reply apart from the turn that follows it, in both views", async () => {
+    let answer: (response: ModelResponse) => void = () => {};
+    const waiting = new Promise<ModelResponse>((resolve) => {
+      answer = resolve;
+    });
+    let requests = 0;
+    await open(
+      {
+        complete: () => {
+          requests += 1;
+          if (requests === 1) return waiting;
+          return Promise.resolve(
+            requests === 2
+              ? { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"Nf6"}' }] }
+              : { text: "Your turn.", toolCalls: [] },
+          );
+        },
+      },
+      100,
+      30,
+    );
+    await send("Here we go");
+    await send("d4");
+    answer({ text: "Go!", toolCalls: [] });
+    const board = await shows("Your turn.");
+    expect(board).toMatch(/● m .*\n.*Go!.*\n.*│ +│.*\n.*● m .*\n.*Your turn\./);
+
+    setup.mockInput.pressKey("t", { ctrl: true });
+    const transcript = await shows("play_move(");
+    expect(transcript).toMatch(
+      /● m .*\n {2}Go! .*\n {2}.*\n● m {2}1\.\.\. Nf6 .*\n {2}⎿ play_move/,
+    );
+  });
+
+  test("indents every line of a long message, wrapped ones too", async () => {
+    await open(
+      createMockProvider([
+        {
+          text: `${"word ".repeat(20)}end.`,
+          toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e5"}' }],
+        },
+        { toolCalls: [] },
+      ]),
+      100,
+      30,
+    );
+    await send("e4");
+    const frame = await shows("end.");
+    const lines = frame.split("\n").filter((line) => /word|end\./.test(line));
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) expect(line).toMatch(/│ {3}(word|end)/);
+  });
+
+  test("still takes what is typed after a click on the conversation", async () => {
+    await open(talker(), 100, 30);
+    await send("e4");
+    await shows("Here I go.");
+    await setup.mockMouse.click(70, 8);
+    await send("hello");
+    await shows("answer-0.");
+  });
+
+  test("shows the latest moves and keeps the counters on one line with room", async () => {
+    await open(createDemoProvider(), 130, 30);
+    for (const move of ["a3", "b3", "c3", "d3", "e3"]) {
+      await send(move);
+      await shows("Your move");
+      await setup.waitForFrame((frame) => frame.includes(` ${move} `));
+    }
+    const frame = await shows(" 5.");
+    expect(frame).not.toContain(" 1.   a3");
+    expect(frame).toMatch(/Move 6 · Rejected 0 · Tokens in .* out /);
   });
 
   test("says that Enter moves when the text is written like a move", async () => {
