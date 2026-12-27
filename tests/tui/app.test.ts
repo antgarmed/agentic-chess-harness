@@ -92,6 +92,30 @@ describe("app", () => {
     }
   });
 
+  test("hands over the game on screen as it closes, not the ones left with /new", async () => {
+    setup = await createTestRenderer({ width: 90, height: 24, ...RENDERER_OPTIONS });
+    const create = createSessionFactory({
+      models: { black: { provider: createDemoProvider(), model: "m" } },
+      maxIllegalAttempts: 3,
+    });
+    const created: unknown[] = [];
+    const left: unknown[] = [];
+    mountApp(setup.renderer, {
+      title: "test",
+      newSession: () => {
+        const session = create();
+        created.push(session);
+        return session;
+      },
+      onLeave: (session) => left.push(session),
+    });
+    await send("/new");
+    await send("/quit");
+    await Bun.sleep(0);
+    expect(left).toHaveLength(1);
+    expect(left[0]).toBe(created[1]);
+  });
+
   test("shows what happened before a game was resumed", async () => {
     setup = await createTestRenderer({ width: 90, height: 24, ...RENDERER_OPTIONS });
     const directory = mkdtempSync(join(tmpdir(), "ach-"));

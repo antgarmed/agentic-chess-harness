@@ -142,7 +142,7 @@ If a file can't be written, the game goes on and the screen says so.
 ### Resuming a game
 
 `ach --resume <id>` goes on with an unfinished game, where `<id>` is the name of its file without
-`.jsonl`. The position, the conversation of each model, the attempts used in the turn and the token
+`.jsonl`. Leaving an unfinished, saved game prints that command. The position, the conversation of each model, the attempts used in the turn and the token
 counts come back, and the game goes on in the same file with a `game_resumed` line. The settings are
 the ones the game was played with. Only the address of each provider, its key and its timeout are read
 from your configuration, by the name of the provider. A model whose turn it is plays at once, except

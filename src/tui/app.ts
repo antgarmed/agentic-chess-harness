@@ -21,6 +21,8 @@ export interface AppOptions {
   title: string;
   /** Replaces the clipboard of the system. */
   copy?: CopyText;
+  /** Called once, with the game that was on screen, as the interface closes. */
+  onLeave?: (session: Session) => void;
 }
 
 /** Room for the title, the board, two lines of status and the input. */
@@ -437,6 +439,8 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     clearInterval(clock);
     clearTimeout(quitting);
     session.match.dispose();
+    // After the last line has been written, which may have failed.
+    options.onLeave?.(session);
     session.close?.();
   });
   input.focus();

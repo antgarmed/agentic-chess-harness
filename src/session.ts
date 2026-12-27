@@ -165,6 +165,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
       match,
       ...(saved && { past: saved.events }),
       close: () => recorder?.close(),
+      resumeId: () => (match.snapshot().game.outcome ? undefined : recorder?.id()),
       names: {
         ...(white && { white: white.name ?? white.model }),
         ...(black && { black: black.name ?? black.model }),

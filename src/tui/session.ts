@@ -11,6 +11,8 @@ export interface Session {
   past?: readonly MatchEvent[];
   /** Gives up what the game holds, such as its file, once it is left. */
   close?(): void;
+  /** What `--resume` takes to go on with this game. `undefined` if it cannot be resumed. */
+  resumeId?(): string | undefined;
   /** The player of the user and its side. Absent when two models play. */
   human?: HumanPlayer & { readonly color: Color };
   /** How the model of each side is called: its player name, or else the model. */

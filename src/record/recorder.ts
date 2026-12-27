@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, truncateSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Color, Match, MatchEvent } from "../core/index.ts";
 import { ProviderError, type ModelProvider } from "../llm/index.ts";
 import { type GameHeader, type GameLine, LOG_VERSION } from "./format.ts";
@@ -38,6 +38,8 @@ export interface GameRecorder {
   watch(match: Match): void;
   /** The error that stopped the recording, if any. */
   failure(): Error | undefined;
+  /** The name of the file, or `undefined` while there is none or if it could not be kept whole. */
+  id(): string | undefined;
   /** Gives the file up, once nothing more will be recorded. */
   close(): void;
 }
@@ -185,6 +187,7 @@ export function createGameRecorder(options: RecorderOptions): GameRecorder {
     },
 
     failure: () => failure,
+    id: () => (pending || failure ? undefined : basename(path, ".jsonl")),
     close: () => release?.(),
   };
 }
