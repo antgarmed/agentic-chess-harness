@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.4.0...v0.5.0) (2026-12-27)
+
+
+### Features
+
+* print how to resume the game on exit ([#87](https://github.com/antgarmed/agentic-chess-harness/issues/87)) ([d5b8982](https://github.com/antgarmed/agentic-chess-harness/commit/d5b8982ed2656f9a2f02863a4ea943af13333c10))
+* resume a saved game with --resume ([#86](https://github.com/antgarmed/agentic-chess-harness/issues/86)) ([9701124](https://github.com/antgarmed/agentic-chess-harness/commit/97011240610ac531114c7536e313ebc0c2d221e2))
+* **tui:** ask twice before quitting with Ctrl+C ([#83](https://github.com/antgarmed/agentic-chess-harness/issues/83)) ([89e0d86](https://github.com/antgarmed/agentic-chess-harness/commit/89e0d86926defd1a975c3bc193dd8b1f2bdd580d))
+
 ## [0.4.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.3.0...v0.4.0) (2026-12-26)
 
 
