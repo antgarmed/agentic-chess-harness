@@ -130,6 +130,19 @@ export function legalMoves(fen: string): string[] {
   return new Chess(fen).moves().sort();
 }
 
+/**
+ * Every legal move of a position in UCI notation, in alphabetical order, for an interface to tell
+ * which squares a piece can reach.
+ *
+ * @throws {@link Error} If `fen` is not a valid position.
+ */
+export function legalUciMoves(fen: string): string[] {
+  return new Chess(fen)
+    .moves({ verbose: true })
+    .map(({ lan }) => lan)
+    .sort();
+}
+
 const CASTLE = /^[O0o]-?[O0o](-?[O0o])?$/;
 
 /** A move as typed, without what says nothing about which one is meant. */

@@ -392,6 +392,28 @@ describe("app", () => {
     expect(frame).toContain("Model: 3 rejected attempts, 30 tokens in, 3 out");
   });
 
+  test.each([
+    ["the panel", 90, 24],
+    ["the big board", 100, 30],
+  ])("moves a piece clicked on %s, and typing still works", async (_, width, height) => {
+    await open(createDemoProvider(), width, height);
+    await shows("Your move");
+    // The first rank label and its square give where the board is drawn.
+    const lines = setup.captureCharFrame().split("\n");
+    const big = width >= 96;
+    const size = big ? { column: 7, row: 3 } : { column: 3, row: 1 };
+    const files = lines.findIndex((line) => / a +b +c +d +e /.test(line));
+    const left = (lines[files] ?? "").indexOf("a") - Math.floor(size.column / 2);
+    const top = files - 8 * size.row;
+    const click = (file: number, rank: number) =>
+      setup.mockMouse.click(left + file * size.column + 1, top + (8 - rank) * size.row);
+    await click(4, 2);
+    await click(4, 4);
+    await shows("I am the offline mock");
+    await send("d4");
+    await shows("d4");
+  });
+
   test("drops the line breaks around a comment and keeps those inside it", async () => {
     await open(
       createMockProvider([

@@ -3,10 +3,11 @@ import {
   type CliRenderer,
   InputRenderable,
   InputRenderableEvents,
+  type MouseEvent,
   ScrollBoxRenderable,
   TextRenderable,
 } from "@opentui/core";
-import { BIG_BOARD, bigBoardText, boardText, SMALL_BOARD } from "./board.ts";
+import { BIG_BOARD, bigBoardText, boardText, SMALL_BOARD, squareAt } from "./board.ts";
 import { systemClipboard, type CopyResult, type CopyText } from "./clipboard.ts";
 import { createMatchCenter, MATCH_CENTER } from "./match-center.ts";
 import { figureLines, menuText, moveRows, paint, sideLine, tallyLines } from "./paint.ts";
@@ -67,7 +68,8 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
   // The view of the big board: the board on the left, and what goes with it above the input.
   const stage = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, visible: false });
   const opponent = new TextRenderable(ctx, { content: "", height: 1 });
-  const bigBoard = new TextRenderable(ctx, { ...BIG_BOARD });
+  // Dragging over a board would otherwise select its text.
+  const bigBoard = new TextRenderable(ctx, { ...BIG_BOARD, selectable: false });
   const player = new TextRenderable(ctx, { content: "", height: 1 });
   const titled = (title: string) =>
     new BoxRenderable(ctx, {
@@ -133,7 +135,7 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     borderColor: BORDER,
   });
   const top = new TextRenderable(ctx, { content: "", height: 1, flexShrink: 0 });
-  const board = new TextRenderable(ctx, { ...SMALL_BOARD, flexShrink: 0 });
+  const board = new TextRenderable(ctx, { ...SMALL_BOARD, flexShrink: 0, selectable: false });
   const bottom = new TextRenderable(ctx, { content: "", height: 1, flexShrink: 0 });
   const figures = new TextRenderable(ctx, { content: "", marginTop: 1, flexShrink: 0 });
 
@@ -220,7 +222,7 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
 
   function drawBoardView(figured: Figures): void {
     const { fen } = session.match.snapshot().game;
-    bigBoard.content = bigBoardText(fen, figured.lastMove, figured.user);
+    bigBoard.content = bigBoardText(fen, figured.lastMove, figured.user, figured.picked);
     const [above, below] = seats(figured);
     opponent.content = paint([sideLine(above)]);
     player.content = paint([sideLine(below)]);
@@ -250,7 +252,12 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     board.width = size.width;
     board.height = size.height;
     const { fen } = session.match.snapshot().game;
-    board.content = (drawn ? bigBoardText : boardText)(fen, figured.lastMove, figured.user);
+    board.content = (drawn ? bigBoardText : boardText)(
+      fen,
+      figured.lastMove,
+      figured.user,
+      figured.picked,
+    );
     const [above, below] = seats(figured);
     top.content = paint([sideLine(above)]);
     bottom.content = paint([sideLine(below)]);
@@ -399,6 +406,19 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     input.value = "";
     submit(text);
   });
+  /** Passes a left click on `shown` to the game, as a square of the board drawn in it. */
+  const clickable = (shown: TextRenderable) => {
+    shown.onMouseDown = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      // The panel draws either board.
+      const size = shown.width === BIG_BOARD.width ? BIG_BOARD : SMALL_BOARD;
+      const side = session.human?.color;
+      view.click(squareAt(event.x - shown.x, event.y - shown.y, size, side));
+      draw();
+    };
+  };
+  clickable(bigBoard);
+  clickable(board);
   renderer.on("resize", draw);
   renderer.keyInput.on("keypress", (key) => {
     if (key.ctrl && key.name === "c") {

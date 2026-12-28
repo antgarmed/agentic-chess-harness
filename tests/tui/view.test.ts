@@ -38,4 +38,59 @@ describe("game view", () => {
     expect(view.status()).toBe(`Unknown command: /pause. ${view.help}`);
     session.match.dispose();
   });
+
+  test("moves the picked piece, counting no attempt for a square it cannot reach", async () => {
+    const { session, view } = open(silent);
+    view.click("e2");
+    expect(view.figures().picked).toEqual({ selected: "e2" });
+    // Another piece of the user takes the pick.
+    view.click("g1");
+    expect(view.figures().picked).toEqual({ selected: "g1" });
+    view.click("g1");
+    expect(view.figures().picked).toEqual({});
+    view.click("e2");
+    view.click("e5");
+    expect(view.figures().picked).toEqual({});
+    expect(session.match.snapshot().game).toMatchObject({ history: [], illegalAttempts: 0 });
+    view.click("e2");
+    view.click("e4");
+    await Bun.sleep(0);
+    expect(view.figures().moves).toEqual(["e4"]);
+    // Not the user's turn any more.
+    view.click("d2");
+    expect(view.figures().picked).toEqual({});
+    session.match.dispose();
+  });
+
+  test("asks which piece a pawn becomes", async () => {
+    // Each move, and the answer to its result.
+    const reply = (move: string) => [
+      { toolCalls: [{ id: move, name: "play_move", arguments: JSON.stringify({ move }) }] },
+      { toolCalls: [] },
+    ];
+    const { session, view } = open(createMockProvider(["g5", "Nf6", "a6", "a5"].flatMap(reply)));
+    const move = async (from: string, to: string) => {
+      view.click(from);
+      view.click(to);
+      await Bun.sleep(5);
+    };
+    await move("h2", "h4");
+    await move("h4", "g5");
+    await move("g5", "f6");
+    await move("f6", "e7");
+    await move("e7", "d8");
+    expect(view.figures().picked.choices).toMatchObject([
+      { square: "d8", piece: "Q" },
+      { square: "d7", piece: "N" },
+      { square: "d6", piece: "R" },
+      { square: "d5", piece: "B" },
+    ]);
+    expect(view.status()).toBe("Click the new piece, or elsewhere to cancel.");
+    view.click("a1");
+    expect(view.figures().picked).toEqual({});
+    await move("e7", "d8");
+    view.click("d7");
+    expect(view.figures().moves.at(-1)).toBe("exd8=N");
+    session.match.dispose();
+  });
 });
