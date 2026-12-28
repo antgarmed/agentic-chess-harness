@@ -42,7 +42,7 @@ jobs:
     if: needs.release-please.outputs.release_created == 'true'
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     # To upload to the draft release.
     permissions:
@@ -67,6 +67,8 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then "$SYSTEMROOT/System32/tar.exe" -xf ./ach-*.zip -C unpacked; else tar -xzf ./ach-*.tar.gz -C unpacked; fi
           ./unpacked/ach-*/ach --version
           ./unpacked/ach-*/ach --check
+          # Apple silicon kills an executable whose signature does not match it.
+          if [ "$RUNNER_OS" = macOS ]; then codesign --verify --strict ./unpacked/ach-*/ach; fi
           rm -r unpacked
         shell: bash
       - run: gh release upload "$TAG" dist/release/* --clobber

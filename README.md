@@ -8,8 +8,26 @@ picks the moves.
 
 ## Requirements
 
-[Bun](https://bun.com) 1.5.0 (pinned in `.bun-version`). Releases have executables for Linux and
-Windows (x64) that don't need it: unpack one and run `ach`.
+[Bun](https://bun.com) 1.5.0 (pinned in `.bun-version`). Releases have executables that don't need
+it, for Linux (x64), Windows (x64) and macOS (`arm64` for Apple silicon, `x64` for Intel): unpack one
+and run `ach`.
+
+### macOS
+
+The executables are not signed with an Apple developer certificate or notarized by Apple, so macOS
+blocks one that was downloaded with a browser. Download `SHA256SUMS` from the same release, check the
+archive, unpack it and remove the quarantine mark:
+
+```sh
+shasum -a 256 -c SHA256SUMS --ignore-missing
+tar -xzf ach-*-macos-*.tar.gz
+xattr -dr com.apple.quarantine ach-*-macos-*/
+./ach-*-macos-*/ach --mock
+```
+
+Or try to run it once, then choose **Open Anyway** in System Settings > Privacy & Security, as
+[Apple describes](https://support.apple.com/en-us/102445). Only do either with a download from this
+repository.
 
 ## Play
 
@@ -127,7 +145,7 @@ The requests count against the limits of your plan, which on Plus are shared wit
 the limit is reached the game pauses without retrying, and `/retry` goes on later.
 
 From the sources, `ach` is `bun run start`. The browser must run on the same computer as ACH. The
-tokens are kept in `~/.ach/auth.json`, which on Linux only your user can read. Delete that file to
+tokens are kept in `~/.ach/auth.json`, which on Linux and macOS only your user can read. Delete that file to
 change accounts.
 
 ## Saved games
