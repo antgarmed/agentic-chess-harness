@@ -121,13 +121,16 @@ export function createGame(options: GameOptions = {}): Game {
 }
 
 /**
- * Every legal move of a position in SAN, in alphabetical order, so that the order says nothing about
- * which is better.
+ * Every legal move of a position in SAN, in alphabetical order and without the check and mate marks,
+ * so that neither the order nor the spelling says which is better.
  *
  * @throws {@link Error} If `fen` is not a valid position.
  */
 export function legalMoves(fen: string): string[] {
-  return new Chess(fen).moves().sort();
+  return new Chess(fen)
+    .moves()
+    .map((san) => san.replace(/[+#]$/, ""))
+    .sort();
 }
 
 /**

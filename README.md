@@ -121,8 +121,8 @@ to use tools. Use `"off"` if the server rejects `reasoning_content`. With the `o
 full with any value.
 
 `legal_moves_on_rejection`, on by default, adds every legal move of the position, in alphabetical
-order, to what a model is told when its move is rejected or missing. It does not rank or evaluate
-them: the model still chooses. The screen marks those rejections with `legal moves sent`. Turn it
+order and without `+` or `#`, to what a model is told when its move is rejected or missing. It does
+not rank or evaluate them: the model still chooses. The screen marks those rejections with `legal moves sent`. Turn it
 off to see how well a model knows the rules by itself.
 
 `goal` says what the model plays for. It adds to the system prompt:

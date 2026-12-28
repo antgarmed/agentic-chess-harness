@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createGame, isMoveNotation, type Game } from "../../src/core/index.ts";
+import { createGame, legalMoves, isMoveNotation, type Game } from "../../src/core/index.ts";
 
 function play(game: Game, moves: string): void {
   for (const move of moves.split(" ")) {
@@ -241,3 +241,11 @@ test.each(["hello", "Nf3 is good", "¿e4?", "why e4", "Cf3", "e44", "Nf9"])(
     expect(isMoveNotation(text)).toBe(false);
   },
 );
+
+describe("legal moves", () => {
+  test("do not mark checks or mates, so the list points at no move", () => {
+    const moves = legalMoves("r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4");
+    for (const move of ["Qxf7", "Qxe5", "Bxf7"]) expect(moves).toContain(move);
+    expect(moves.filter((move) => /[+#]/.test(move))).toEqual([]);
+  });
+});
