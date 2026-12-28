@@ -15,8 +15,10 @@ export interface Session {
   resumeId?(): string | undefined;
   /** The player of the user and its side. Absent when two models play. */
   human?: HumanPlayer & { readonly color: Color };
-  /** How the model of each side is called: its player name, or else the model. */
+  /** How the model or engine of each side is called: its player name, or else the model. */
   names: Partial<Record<Color, string>>;
+  /** The limit of each side played by an engine, in words. */
+  engines?: Partial<Record<Color, string>>;
   /** Tokens spent so far by a side, or `undefined` if none were reported. */
   usage(color: Color): TokenUsage | undefined;
   /** Whether the model of a side gets the legal moves when its move is rejected. */

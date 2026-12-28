@@ -8,6 +8,7 @@ import {
   loadConfig,
   type PlayerConfig,
   parseConfig,
+  type SideConfig,
   readApiKey,
   type Sides,
 } from "../../src/config/index.ts";
@@ -21,19 +22,25 @@ type = "openai-compatible"
 base_url = "http://localhost/v1"
 `;
 
+/** A side that is expected to be a model. */
+function model(side: SideConfig | undefined): PlayerConfig | undefined {
+  if (side?.type === "uci") throw new Error("Expected a model");
+  return side;
+}
+
 /** The model of the only side that has one. */
 function rival(text: string, sides?: Sides): PlayerConfig {
   const { players } = parseConfig(text, sides);
   const [only, ...others] = Object.values(players);
   if (!only || others.length > 0) throw new Error("Expected one model");
-  return only;
+  return model(only)!;
 }
 
 /** The two models of a file read for a game between its players `a` and `b`. */
 function between(text: string) {
   const { white, black } = parseConfig(text, { white: "a", black: "b" }).players;
   if (!white || !black) throw new Error("Expected two models");
-  return { white, black };
+  return { white: model(white)!, black: model(black)! };
 }
 
 describe("parse", () => {
@@ -68,7 +75,10 @@ describe("parse", () => {
     const config = parseConfig(
       `${base}api_key_env = "KEY"\ntimeout_seconds = 5\n[game.rules]\nmax_illegal_move_attempts_per_turn = 1`,
     );
-    expect(config.players.black?.provider).toMatchObject({ apiKeyEnv: "KEY", timeoutMs: 5000 });
+    expect(model(config.players.black)?.provider).toMatchObject({
+      apiKeyEnv: "KEY",
+      timeoutMs: 5000,
+    });
     expect(config.maxIllegalAttempts).toBe(1);
   });
 
@@ -154,7 +164,7 @@ describe("load", () => {
     await Bun.write(path, "nope = 1");
     expect(await loadConfig(path).catch((error: Error) => error.message)).toContain(path);
     await Bun.write(path, base);
-    expect((await loadConfig(path))?.players.black?.model).toBe("m");
+    expect(model((await loadConfig(path))?.players.black)?.model).toBe("m");
     await rm(dir, { recursive: true });
   });
 });
@@ -334,7 +344,7 @@ model = "glm-model"
   ] as const)("reads %j", (sides, model, color) => {
     const { players } = parseConfig(text, sides);
     expect(Object.keys(players)).toEqual([color]);
-    expect(players[color]?.model).toBe(model);
+    expect(players[color]).toMatchObject({ model });
   });
 
   test("does not need [defaults] to play against a player", () => {
@@ -372,8 +382,8 @@ describe("tools", () => {
       `${base}${player}tools = []\n[players.b]\nprovider = "p"\nmodel = "m"\ntools = ["get_attackers"]\n${global}`,
       { white: "a", black: "b" },
     ).players;
-    expect(white?.tools).toBeUndefined();
-    expect(black?.tools).toEqual(["get_attackers"]);
+    expect(model(white)?.tools).toBeUndefined();
+    expect(model(black)?.tools).toEqual(["get_attackers"]);
     const own = base.replace('model = "m"', 'model = "m"\ntools = ["get_attackers"]');
     expect(rival(`${own}${global}`).tools).toEqual(["get_attackers"]);
     expect(parseConfig(`${base}${global}`).maxToolQueries).toBe(2);
@@ -381,5 +391,56 @@ describe("tools", () => {
 
   test.each(['["get_evaluation"]', '"get_legal_moves"', "true"])("cannot be %s", (value) => {
     expect(() => parseConfig(`${base}[game]\ntools = ${value}`)).toThrow('"tools" must be a list');
+  });
+});
+
+describe("a UCI engine", () => {
+  const engine = (lines: string) => `[players.fish]\ntype = "uci"\ncommand = "stockfish"\n${lines}`;
+  const read = (lines: string) => parseConfig(engine(lines), { black: "fish" }).players.black;
+
+  test("is a player, with no provider or defaults", () => {
+    expect(read('[players.fish.options]\n"Skill Level" = 3\nUCI_LimitStrength = true')).toEqual({
+      type: "uci",
+      name: "fish",
+      command: "stockfish",
+      args: [],
+      limit: { movetimeMs: 1000 },
+      options: { "Skill Level": 3, UCI_LimitStrength: true },
+      timeoutMs: 60_000,
+    });
+  });
+
+  test.each([
+    ["move_time_ms = 250", { movetimeMs: 250 }],
+    ["depth = 8", { depth: 8 }],
+    ["nodes = 5000", { nodes: 5000 }],
+  ])("searches as far as %s", (line, limit) => {
+    expect(read(line)).toMatchObject({ limit });
+  });
+
+  test.each([
+    ["depth = 8\nnodes = 10", "only one of"],
+    ["depth = 0", '"depth" must be an integer'],
+    ['model = "m"', 'Unknown key "model"'],
+    ['goal = "win"', 'Unknown key "goal"'],
+    ['args = "-x"', '"args" must be a list of strings'],
+    ["[players.fish.options]\nHash = [1]", "must be text, a number or a flag"],
+  ])("is wrong with %s", (lines, message) => {
+    expect(() => read(lines)).toThrow(message);
+  });
+
+  test("needs a command", () => {
+    expect(() => parseConfig('[players.fish]\ntype = "uci"', { black: "fish" })).toThrow(
+      'needs a non-empty string "command"',
+    );
+  });
+
+  test('is told apart from a model, which can say type = "llm"', () => {
+    const own = `${base}[players.a]\ntype = "llm"\nprovider = "p"\nmodel = "m"`;
+    expect(rival(own, { black: "a" }).model).toBe("m");
+    expect(() => rival(own.replace('"llm"', '"gpt"'), { black: "a" })).toThrow('"llm" or "uci"');
+    expect(() =>
+      rival(`${base}[players.a]\nprovider = "p"\nmodel = "m"\ncommand = "x"`, { black: "a" }),
+    ).toThrow('Unknown key "command"');
   });
 });

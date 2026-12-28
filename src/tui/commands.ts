@@ -1,4 +1,4 @@
-import { isMoveNotation } from "../core/index.ts";
+import { isMoveNotation, opponentOf } from "../core/index.ts";
 import type { Session } from "./session.ts";
 
 /** What a command acts on. */
@@ -23,6 +23,8 @@ export interface Command {
   description: string;
   /** The only kind of game it is for: against a model, or between two. Both when absent. */
   only?: "human" | "models";
+  /** Only for an opponent that can be written to. */
+  talk?: true;
   /** Does it. */
   run(context: CommandContext): void;
 }
@@ -54,6 +56,7 @@ const COMMANDS: readonly Command[] = [
     name: "/say",
     description: "Write to the model",
     only: "human",
+    talk: true,
     // With its text, the view sends it before it gets here.
     run: ({ explain }) => explain("Type /say followed by your message."),
   },
@@ -75,9 +78,17 @@ const COMMANDS: readonly Command[] = [
   { name: "/quit", description: "Leave ACH", run: ({ quit }) => quit() },
 ];
 
+/** Whether the user has an opponent to write to: an engine cannot be. */
+export function canTalk({ human, engines }: Session): boolean {
+  return human !== undefined && engines?.[opponentOf(human.color)] === undefined;
+}
+
 function commandsFor(session: Session): readonly Command[] {
   const kind = session.human ? "human" : "models";
-  return COMMANDS.filter(({ only }) => only === undefined || only === kind);
+  const talks = canTalk(session);
+  return COMMANDS.filter(
+    ({ only, talk }) => (only === undefined || only === kind) && (!talk || talks),
+  );
 }
 
 /** What a line typed against a model is. */
@@ -100,7 +111,8 @@ export function helpText(session: Session): string {
   const names = commandsFor(session)
     .map(({ name }) => name)
     .join(" ");
-  return `${session.human ? "Type a move (e4, Nf3, O-O) or a message. " : ""}Commands: ${names}`;
+  const what = canTalk(session) ? " or a message" : "";
+  return `${session.human ? `Type a move (e4, Nf3, O-O)${what}. ` : ""}Commands: ${names}`;
 }
 
 /** The command called `name`, if this game takes it. */

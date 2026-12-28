@@ -8,7 +8,7 @@ afterEach(() => servers.splice(0).forEach((server) => server.stop(true)));
 
 /** The model of `[defaults]`, when no side was asked for. */
 function playerOf({ players }: GameConfig) {
-  if (!players.black) throw new Error("No model plays black");
+  if (!players.black || players.black.type === "uci") throw new Error("No model plays black");
   return players.black;
 }
 

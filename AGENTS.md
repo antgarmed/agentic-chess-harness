@@ -30,6 +30,7 @@ Don't add `fmt` or `lint` scripts to `package.json`: they would replace Bun's bu
 ## Product rules
 
 - The harness keeps the game state and enforces the rules. The model alone picks the moves.
+- An engine can be a player, never an aid: nothing it says beyond its move reaches anyone.
 - Never help a player choose a move with an engine, an evaluation, a ranking of moves or a
   tablebase.
 - Never replace an illegal or missing move with one the player did not choose.
@@ -43,11 +44,13 @@ Pragmatic SOLID. The core doesn't depend on the user interface or the model prov
 - `src/core` holds the rules, the match and the player contract. It imports only its own files and
   `chess.js`, and uses no Bun API. `tests/core/boundaries.test.ts` checks this.
 - `src/llm` holds the provider port, its adapters and the model player, `src/config` the settings
-  file, `src/auth` the ChatGPT sign-in, `src/record` the game files, and `src/tui` the terminal
+  file, `src/auth` the ChatGPT sign-in, `src/record` the game files, `src/uci` the chess engines
+  that play through UCI, and `src/tui` the terminal
   interface. The files directly in `src` wire them, and
   `src/main.ts` only starts the program.
 - Dependencies point towards the core, never out of it. `auth` imports no other folder, `llm` only
-  `core`, and `config`, `record` and `tui` only `core` and `llm`. `tests/core/boundaries.test.ts`
+  `core`, `uci` only `core`, `config` and `record` only `core`, `llm` and `uci`, and `tui` only `core`
+  and `llm`. `tests/core/boundaries.test.ts`
   checks this too, and a new folder needs its rule there.
 - chess.js types don't leave the core.
 - Outside the core, only `src/llm/demo.ts` imports chess.js: the offline stand-in of `--mock` needs a

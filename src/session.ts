@@ -19,6 +19,7 @@ import {
 } from "./llm/index.ts";
 import { createGameRecorder, type PlayerEntry, type SavedGame } from "./record/index.ts";
 import type { Session } from "./tui/session.ts";
+import { createUciPlayer, describeLimit, type SearchLimit, type UciEngine } from "./uci/index.ts";
 
 /** A model that plays one side. */
 export interface ModelSettings {
@@ -42,13 +43,25 @@ export interface ModelSettings {
   connection?: Readonly<Record<string, unknown>>;
 }
 
+/** An engine that plays one side. */
+export interface EngineSettings {
+  /** Name of the player. */
+  name: string;
+  /** Running, and used by every game of the run. Whoever creates the sessions closes it. */
+  engine: UciEngine;
+  /** How far it searches for each move. */
+  limit: SearchLimit;
+}
+
 /** What the games of one run are played with. */
 export interface SessionSettings {
-  /** The model of each side. A side without one is played by the user. */
+  /** The model of each side. A side without a model or an engine is played by the user. */
   models: Partial<Record<Color, ModelSettings>>;
+  /** The engine of each side that has one. */
+  engines?: Partial<Record<Color, EngineSettings>>;
   /** Rejected attempts in one turn that make a model forfeit. The user has no limit. */
   maxIllegalAttempts: number;
-  /** Moves of each side after which a game between two models stops. */
+  /** Moves of each side after which a game the user does not play stops. */
   maxMoves?: number;
   /** Queries a turn allows to a model with query tools. 10 by default. */
   maxToolQueries?: number;
@@ -65,7 +78,7 @@ export interface SessionSettings {
   retryClock?: Pick<RetryOptions, "now" | "sleep">;
   /**
    * The first game goes on from here, in its file; the next ones start anew. `models` has to be the
-   * ones it was saved with. A game between two models comes back paused.
+   * ones it was saved with, and so `engines`. A game the user does not play comes back paused.
    */
   resume?: SavedGame;
 }
@@ -77,31 +90,56 @@ const HUMAN: PgnPlayer = { name: "Human" };
 export function createSessionFactory(settings: SessionSettings): () => Session {
   const { models, record, maxIllegalAttempts, detailedRejections = true, retryClock } = settings;
   const { white, black } = models;
-  const versus = white !== undefined && black !== undefined;
+  const engines = settings.engines ?? {};
+  const taken = {
+    white: white !== undefined || engines.white !== undefined,
+    black: black !== undefined || engines.black !== undefined,
+  };
+  const versus = taken.white && taken.black;
   const { maxToolQueries = 10 } = settings;
   const queries = (model: ModelSettings) =>
     model.tools?.length ? { tools: model.tools, maxToolQueries } : {};
   const effort = (model: ModelSettings) =>
     model.reasoningEffort === undefined ? {} : { reasoningEffort: model.reasoningEffort };
-  const describe = (model: ModelSettings | undefined): PlayerEntry =>
-    model
-      ? {
-          type: "llm",
-          ...(model.name !== undefined && { name: model.name }),
-          model: model.model,
-          ...effort(model),
-          ...(model.goal !== undefined && { goal: model.goal }),
-          ...(model.customGoal !== undefined && { customGoal: model.customGoal }),
-          ...(model.connection !== undefined && { provider: model.connection }),
-          maxIllegalAttempts,
-          detailedRejections,
-          legalMovesOnRejection: model.legalMovesOnRejection ?? true,
-          ...queries(model),
-        }
-      : { type: "human" };
+  const describeEngine = ({ name, engine, limit }: EngineSettings): PlayerEntry => ({
+    type: "uci",
+    name,
+    ...(engine.name !== undefined && { engine: engine.name }),
+    limit,
+    options: engine.savedOptions,
+  });
+  const describe = (model: ModelSettings | undefined, engine?: EngineSettings): PlayerEntry =>
+    engine
+      ? describeEngine(engine)
+      : model
+        ? {
+            type: "llm",
+            ...(model.name !== undefined && { name: model.name }),
+            model: model.model,
+            ...effort(model),
+            ...(model.goal !== undefined && { goal: model.goal }),
+            ...(model.customGoal !== undefined && { customGoal: model.customGoal }),
+            ...(model.connection !== undefined && { provider: model.connection }),
+            maxIllegalAttempts,
+            detailedRejections,
+            legalMovesOnRejection: model.legalMovesOnRejection ?? true,
+            ...queries(model),
+          }
+        : { type: "human" };
 
-  const pgnPlayer = (model: ModelSettings | undefined): PgnPlayer =>
-    model ? { name: model.name ?? model.model, model: model.model, ...effort(model) } : HUMAN;
+  const pgnPlayer = (color: Color): PgnPlayer => {
+    const engine = engines[color];
+    if (engine) return { name: engine.name, model: engine.engine.name ?? engine.name };
+    const model = models[color];
+    return model
+      ? { name: model.name ?? model.model, model: model.model, ...effort(model) }
+      : HUMAN;
+  };
+  const names: Partial<Record<Color, string>> = {};
+  for (const color of ["white", "black"] as const) {
+    const name = engines[color]?.name ?? models[color]?.name ?? models[color]?.model;
+    if (name !== undefined) names[color] = name;
+  }
 
   let { resume } = settings;
   return () => {
@@ -109,7 +147,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
     resume = undefined;
     const startedAt = saved?.startedAt ?? new Date();
     const human = Object.assign(createHumanPlayer(), {
-      color: white ? ("black" as const) : ("white" as const),
+      color: taken.white ? ("black" as const) : ("white" as const),
     });
     const game =
       saved?.game ??
@@ -127,16 +165,20 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         header: {
           version: record.version,
           fen: game.snapshot().fen,
-          white: describe(white),
-          black: describe(black),
+          white: describe(white, engines.white),
+          black: describe(black, engines.black),
           ...(versus && { maxMoves: settings.maxMoves }),
         },
         ...(saved && { resume: saved }),
       });
+    // The history of the game leads from here to its position now.
+    const startFen = saved?.header.fen ?? game.snapshot().fen;
     let onRetry: ((pending: PendingRetry | undefined) => void) | undefined;
     const usage: Partial<Record<Color, TokenUsage>> = { ...saved?.usage };
 
     function playerOf(color: Color, settings: ModelSettings | undefined) {
+      const engine = engines[color];
+      if (engine) return createUciPlayer(engine.engine, startFen);
       if (!settings) return human;
       const conversation = saved?.conversations[color];
       // Outside the recorder, so that the file has every attempt.
@@ -173,16 +215,17 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
     });
     // Subscribed first, so a write error is known by the time the interface draws.
     recorder?.watch(match);
-    // Watching two models costs tokens from the first moment, so the user says when.
+    // Watching two players can cost tokens from the first moment, so the user says when.
     if (saved && versus) match.pause();
     return {
       match,
       ...(saved && { past: saved.events }),
       close: () => recorder?.close(),
       resumeId: () => (match.snapshot().game.outcome ? undefined : recorder?.id()),
-      names: {
-        ...(white && { white: white.name ?? white.model }),
-        ...(black && { black: black.name ?? black.model }),
+      names,
+      engines: {
+        ...(engines.white && { white: describeLimit(engines.white.limit) }),
+        ...(engines.black && { black: describeLimit(engines.black.limit) }),
       },
       ...(!versus && { human }),
       usage: (color) => usage[color],
@@ -195,8 +238,8 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
       },
       pgn: () =>
         toPgn(match.snapshot().game, {
-          white: pgnPlayer(white),
-          black: pgnPlayer(black),
+          white: pgnPlayer("white"),
+          black: pgnPlayer("black"),
           startedAt,
         }),
       recordingError: () => recorder?.failure(),

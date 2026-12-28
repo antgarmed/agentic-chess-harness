@@ -8,6 +8,7 @@ import {
   type QueryTool,
   type ReasoningRetention,
 } from "../llm/index.ts";
+import type { SearchLimit, UciValue } from "../uci/index.ts";
 
 /** Settings of one connection to a model. */
 export type ProviderConfig = {
@@ -44,6 +45,8 @@ export type ProviderConfig = {
 
 /** A model that plays one side: one of the `[players]`, or the one of `[defaults]`. */
 export interface PlayerConfig {
+  /** Can be left out: a player is a model unless it says otherwise. */
+  type?: "llm";
   /**
    * Its name in the file, which identifies it whatever model it uses. Absent for the model of
    * `[defaults]`.
@@ -65,13 +68,33 @@ export interface PlayerConfig {
   tools?: readonly QueryTool[];
 }
 
+/** A UCI engine that plays one side: one of the `[players]` with `type = "uci"`. */
+export interface EngineConfig {
+  type: "uci";
+  /** Its name in the file. */
+  name: string;
+  /** The program, by its path or its name on the `PATH`. */
+  command: string;
+  /** Its arguments. */
+  args: readonly string[];
+  /** How far it searches for each move. */
+  limit: SearchLimit;
+  /** The options of the engine, by their names. Only the engine knows which it has. */
+  options: Readonly<Record<string, UciValue>>;
+  /** Longest silence accepted from the engine. */
+  timeoutMs: number;
+}
+
+/** Who plays a side that is not the user's. */
+export type SideConfig = PlayerConfig | EngineConfig;
+
 /** Settings that hold for any game. */
 interface Rules {
   /** Rejected attempts in one turn that make a model forfeit. */
   maxIllegalAttempts: number;
   /** Whether a rejection tells the model its move again and draws the board. */
   detailedRejections: boolean;
-  /** Moves of each side after which a game between models stops without a result. */
+  /** Moves of each side after which a game the user does not play stops without a result. */
   maxMoves: number;
   /** Queries a turn allows to a model with query tools; each one over it counts as an attempt. */
   maxToolQueries: number;
@@ -86,10 +109,10 @@ export type Sides = Readonly<Partial<Record<Color, string>>>;
 /** Settings of a game. Holds no secrets, so it can be saved. */
 export interface GameConfig extends Rules {
   /**
-   * The model of each side. A side without one is the user's, and at least one side has one. With
+   * Who plays each side. A side without a player is the user's, and at least one side has one. With
    * two, the user watches.
    */
-  players: Readonly<Partial<Record<Color, PlayerConfig>>>;
+  players: Readonly<Partial<Record<Color, SideConfig>>>;
 }
 
 /** The levels Gemini knows. Each model takes only some of them. */
@@ -145,6 +168,16 @@ base_url = "http://localhost:11434/v1"
 # [players.gemma]
 # provider = "google"
 # model = "gemma-4-31b-it"
+
+# A UCI chess engine, installed by you, as a player: ach --black stockfish
+# [players.stockfish]
+# type = "uci"
+# command = "stockfish"
+# Its limit for each move, one of: move_time_ms (1000 by default), depth or nodes.
+# move_time_ms = 1000
+# [players.stockfish.options]
+# UCI_LimitStrength = true
+# UCI_Elo = 1500
 
 # Query tools a model may use before it moves: "get_legal_moves", "get_attackers" and
 # "simulate_moves". None by default. A list in [defaults] or in one of the [players] replaces it.
@@ -263,6 +296,7 @@ export function parseConfig(text: string, sides: Sides = {}): GameConfig {
 
   const modelOf = (value: unknown, section: string): PlayerConfig => {
     const entry = table(value, section, [
+      "type",
       "provider",
       "model",
       "reasoning_effort",
@@ -272,6 +306,10 @@ export function parseConfig(text: string, sides: Sides = {}): GameConfig {
       "custom_goal",
       "tools",
     ]);
+    if (entry["type"] !== undefined && entry["type"] !== "llm") {
+      const known = section === "[defaults]" ? '"llm"' : '"llm" or "uci"';
+      throw new ConfigError(`${section} "type" must be ${known}`);
+    }
     const connection = withRetention(
       entry,
       section,
@@ -290,12 +328,16 @@ export function parseConfig(text: string, sides: Sides = {}): GameConfig {
     };
   };
 
-  const player = (key: string): PlayerConfig => {
+  const player = (key: string): SideConfig => {
     if (!Object.hasOwn(named, key)) {
       const known = Object.keys(named).join(", ") || "none";
       throw new ConfigError(`No player is called "${key}". Players: ${known}`);
     }
-    return { name: key, ...modelOf(named[key], `[players.${key}]`) };
+    const section = `[players.${key}]`;
+    const value = named[key];
+    return table(value, section)["type"] === "uci"
+      ? readEngine(value, key)
+      : { name: key, ...modelOf(value, section) };
   };
 
   const asked = (color: Color) => (sides[color] === HUMAN_PLAYER ? undefined : sides[color]);
@@ -335,6 +377,33 @@ export async function loadProvider(path: string, name: string): Promise<Provider
   try {
     const root = table(parsed, "the file");
     return readProvider(table(root["providers"], "[providers]"), name);
+  } catch (cause) {
+    if (cause instanceof ConfigError) throw new ConfigError(`${path}: ${cause.message}`);
+    throw cause;
+  }
+}
+
+/**
+ * Reads one engine of `[players]`, for a game that was saved with it.
+ *
+ * @throws {@link ConfigError} When there is no file, no such engine or it is not valid.
+ */
+export async function loadEngine(path: string, name: string): Promise<EngineConfig> {
+  const file = Bun.file(path);
+  if (!(await file.exists())) throw new ConfigError(`No configuration found at ${path}`);
+  let parsed: unknown;
+  try {
+    parsed = Bun.TOML.parse(await file.text());
+  } catch (cause) {
+    throw new ConfigError(`${path}: Invalid TOML`, { cause });
+  }
+  try {
+    const players = table(table(parsed, "the file")["players"], "[players]");
+    const section = `[players.${name}]`;
+    if (table(players[name], section)["type"] !== "uci") {
+      throw new ConfigError(`${section} is no longer a UCI engine`);
+    }
+    return readEngine(players[name], name);
   } catch (cause) {
     if (cause instanceof ConfigError) throw new ConfigError(`${path}: ${cause.message}`);
     throw cause;
@@ -419,6 +488,51 @@ function readProvider(providers: Table, name: string): ProviderConfig {
   return type === "google"
     ? { ...connection, type, ...(baseUrl !== undefined && { baseUrl }) }
     : { ...connection, type, baseUrl: baseUrl ?? readBaseUrl(provider, section) };
+}
+
+/** Reads and checks a `[players.<name>]` with `type = "uci"`. */
+function readEngine(value: unknown, name: string): EngineConfig {
+  const section = `[players.${name}]`;
+  const engine = table(value, section, [
+    "type",
+    "command",
+    "args",
+    "move_time_ms",
+    "depth",
+    "nodes",
+    "options",
+    "timeout_seconds",
+  ]);
+  const args = engine["args"] ?? [];
+  if (!Array.isArray(args) || !args.every((arg) => typeof arg === "string")) {
+    throw new ConfigError(`${section} "args" must be a list of strings`);
+  }
+  const given = ["move_time_ms", "depth", "nodes"].filter((key) => engine[key] !== undefined);
+  if (given.length > 1) {
+    throw new ConfigError(`${section} takes only one of "move_time_ms", "depth" and "nodes"`);
+  }
+  const limit: SearchLimit =
+    given[0] === "depth"
+      ? { depth: positiveInteger(engine, "depth", section, 1) }
+      : given[0] === "nodes"
+        ? { nodes: positiveInteger(engine, "nodes", section, 1) }
+        : { movetimeMs: positiveInteger(engine, "move_time_ms", section, 1000, 86_400_000) };
+  const options =
+    engine["options"] === undefined ? {} : table(engine["options"], `[players.${name}.options]`);
+  for (const [key, option] of Object.entries(options)) {
+    if (!["string", "number", "boolean"].includes(typeof option)) {
+      throw new ConfigError(`[players.${name}.options] "${key}" must be text, a number or a flag`);
+    }
+  }
+  return {
+    type: "uci",
+    name,
+    command: requiredString(engine, "command", section),
+    args,
+    limit,
+    options: options as Record<string, UciValue>,
+    timeoutMs: positiveInteger(engine, "timeout_seconds", section, 60, 86_400) * 1000,
+  };
 }
 
 /** Reads a `true` or `false` of a section. */

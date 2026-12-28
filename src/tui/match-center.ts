@@ -69,11 +69,16 @@ function card(side: Side, figures: Figures, width: number, spaced: boolean): Lin
     // The letter board leaves no row to spare.
     ...(spaced ? [[]] : []),
     row("Last move", figures.moves[own]),
-    row("Rejected", side.model?.rejected),
-    row("Tokens in", side.model?.inputTokens),
-    row("Tokens out", side.model?.outputTokens),
-    // A part of the line above, not a figure to add to it.
-    row("  Reasoning", side.model?.reasoningTokens),
+    // An engine has no attempts or tokens to count.
+    ...(side.engine === undefined
+      ? [
+          row("Rejected", side.model?.rejected),
+          row("Tokens in", side.model?.inputTokens),
+          row("Tokens out", side.model?.outputTokens),
+          // A part of the line above, not a figure to add to it.
+          row("  Reasoning", side.model?.reasoningTokens),
+        ]
+      : [[{ text: clip(side.engine, width), tone: "dim" as const }]]),
   ];
 }
 

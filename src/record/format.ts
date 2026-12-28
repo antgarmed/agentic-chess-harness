@@ -11,6 +11,7 @@ import type {
   QueryTool,
   ToolDefinition,
 } from "../llm/index.ts";
+import type { SearchLimit, UciValue } from "../uci/index.ts";
 
 /** Version of the file format. It changes when an existing line changes its meaning. */
 export const LOG_VERSION = 1;
@@ -18,6 +19,15 @@ export const LOG_VERSION = 1;
 /** Who plays a side. */
 export type PlayerEntry =
   | { type: "human" }
+  | {
+      type: "uci";
+      name: string;
+      /** What the engine calls itself. */
+      engine?: string;
+      limit: SearchLimit;
+      /** Those that do not take text. The path of the program is never saved. */
+      options: Readonly<Record<string, UciValue>>;
+    }
   | {
       type: "llm";
       name?: string;
@@ -45,7 +55,7 @@ export interface GameHeader {
   fen: string;
   white: PlayerEntry;
   black: PlayerEntry;
-  /** Moves of each side after which the game stops. Only between two models. */
+  /** Moves of each side after which the game stops. Only in a game the user does not play. */
   maxMoves?: number;
 }
 

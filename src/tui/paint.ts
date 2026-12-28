@@ -98,6 +98,10 @@ export function figureLines(
 
 /** The figures of the one model of a game, on one line if `width` characters take them. */
 export function tallyLines({ move, white, black }: Figures, width: number): Line[] {
+  const engine = white.engine ?? black.engine;
+  if (engine !== undefined) {
+    return [[{ text: "Move ", tone: "dim" }, { text: String(move) }, { text: ` · ${engine}` }]];
+  }
   const { rejected, inputTokens, outputTokens, reasoningTokens } = white.model ?? black.model ?? {};
   const figure = (label: string, value: number | undefined): Line => [
     { text: `${label} `, tone: "dim" },

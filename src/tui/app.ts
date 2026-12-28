@@ -22,6 +22,8 @@ export interface AppOptions {
   title: string;
   /** Replaces the clipboard of the system. */
   copy?: CopyText;
+  /** Gives up what every game shares, such as a running engine, as the interface closes. */
+  close?: () => void;
   /** Called once, with the game that was on screen, as the interface closes. */
   onLeave?: (session: Session) => void;
 }
@@ -229,6 +231,8 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     // Two borders and at least one move.
     movesBox.height = Math.max(1, Math.min(MOVE_ROWS, Math.ceil(figured.moves.length / 2))) + 2;
     moves.content = paint(moveRows(figured.moves));
+    // An engine says nothing, but a warning still goes there.
+    chatBox.visible = view.talks || figured.chat.length > 0;
     drawChat(figured.chat);
     const lines = tallyLines(figured, renderer.width - BIG_BOARD.width - 2);
     tally.height = lines.length;
@@ -308,7 +312,8 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     keys.content = big && scroll.length > renderer.width - BIG_BOARD.width - 2 ? others : scroll;
     if (quitting !== undefined) keys.content = "Press Ctrl+C again to exit";
     // The whole help does not fit beside the big board.
-    input.placeholder = big ? "Move, message or / for commands" : view.help;
+    const short = view.talks ? "Move, message or / for commands" : "Move or / for commands";
+    input.placeholder = big ? short : view.help;
     const figured = view.figures();
     // The cards already count the rejections that follow a result.
     const result = watching && figured.over;
@@ -462,6 +467,7 @@ export function mountApp(renderer: CliRenderer, options: AppOptions): void {
     // After the last line has been written, which may have failed.
     options.onLeave?.(session);
     session.close?.();
+    options.close?.();
   });
   input.focus();
   newGame();

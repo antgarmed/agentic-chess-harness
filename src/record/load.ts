@@ -107,7 +107,7 @@ function replay(lines: Line[]): Omit<SavedGame, "path" | "size" | "release"> {
       ...(limits.white !== undefined && { white: limits.white }),
       ...(limits.black !== undefined && { black: limits.black }),
     },
-    ...(white.type === "llm" && black.type === "llm" && maxMoves !== undefined && { maxMoves }),
+    ...(white.type !== "human" && black.type !== "human" && maxMoves !== undefined && { maxMoves }),
   });
 
   const messages: Record<Color, Message[]> = { white: [], black: [] };
