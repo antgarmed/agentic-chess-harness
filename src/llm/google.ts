@@ -1,6 +1,8 @@
 import { createGoogle } from "@ai-sdk/google";
 import { ProviderError, type ModelProvider } from "./provider.ts";
-import { asRecord, createSdkProvider, type ConnectionOptions, type Inspector } from "./sdk.ts";
+import { asRecord } from "./json.ts";
+import { createSdkProvider, type ConnectionOptions } from "./sdk.ts";
+import { cutOff, type Inspector, serverFailure } from "./transport.ts";
 
 /** How to reach the Gemini API of Google AI Studio, which also serves Gemma. */
 export interface GoogleOptions extends ConnectionOptions {
@@ -21,6 +23,7 @@ export interface GoogleOptions extends ConnectionOptions {
 export function createGoogleProvider(options: GoogleOptions): ModelProvider {
   return createSdkProvider({
     ...options,
+    secrets: () => [options.apiKey],
     model: (id, fetch) =>
       createGoogle({
         apiKey: options.apiKey,
@@ -64,7 +67,7 @@ function inspector(): Inspector {
     event(data) {
       if (data["error"]) {
         const detail = asRecord(data["error"])?.["message"];
-        return failed(`The server failed: ${typeof detail === "string" ? detail : "no details"}`);
+        return serverFailure(detail);
       }
       const block = asRecord(data["promptFeedback"])?.["blockReason"];
       if (typeof block === "string") blocked = block;
@@ -86,9 +89,7 @@ function inspector(): Inspector {
         );
       }
       if (reason === undefined) {
-        return empty
-          ? failed("No answer: no reason given")
-          : new ProviderError("network", "The answer was cut off before it was complete");
+        return empty ? failed("No answer: no reason given") : cutOff();
       }
       return empty && !FROM_MODEL.has(reason) ? failed(`No answer: ${reason}`) : undefined;
     },

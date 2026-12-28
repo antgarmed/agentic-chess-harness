@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { parseConfig, readApiKey } from "../src/config/index.ts";
 import { createConfiguredProvider } from "../src/connect.ts";
+import { AuthError } from "../src/auth/index.ts";
 
 const servers: { stop: (now: boolean) => unknown }[] = [];
 afterEach(() => servers.splice(0).forEach((server) => server.stop(true)));
@@ -36,5 +37,27 @@ describe("configured provider", () => {
     ],
   ])("matches its type: %s", async (provider, path) => {
     expect(await requested(provider)).toBe(path);
+  });
+});
+
+describe("a failure of the ChatGPT sign-in", () => {
+  test.each([
+    [true, "network"],
+    [false, "auth"],
+  ])("with transient %p is a %s error", async (transient, code) => {
+    const config = parseConfig(
+      '[defaults]\nprovider = "p"\nmodel = "m"\n[providers.p]\ntype = "openai"\nauth = "chatgpt"',
+    );
+    const provider = createConfiguredProvider(config.provider, undefined, () =>
+      Promise.reject(new AuthError("No sign-in", { transient })),
+    );
+    const request = { model: config.model, messages: [], tools: [] };
+
+    const answer = provider.complete(request, new AbortController().signal);
+
+    expect(await answer.catch((error: unknown) => error)).toMatchObject({
+      code,
+      message: "No sign-in",
+    });
   });
 });
