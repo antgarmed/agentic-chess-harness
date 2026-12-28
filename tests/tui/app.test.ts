@@ -246,17 +246,17 @@ describe("app", () => {
     expect(board).toContain("Chat");
     expect(board).toMatch(/● m +│/);
     expect(board).not.toContain("● m  1...");
-    expect(board).toContain("▀███▀");
+    expect(board).toContain("▄███▄");
     expect(board).not.toContain("play_move");
 
     setup.mockInput.pressKey("t", { ctrl: true });
     const transcript = await shows("play_move(");
-    expect(transcript).not.toContain("▀███▀");
+    expect(transcript).not.toContain("▄███▄");
 
     // The choice holds for the next game.
     await send("/new");
     await setup.waitForFrame((frame) => !frame.includes("play_move"));
-    expect(setup.captureCharFrame()).not.toContain("▀███▀");
+    expect(setup.captureCharFrame()).not.toContain("▄███▄");
   });
 
   test("keeps the column beside the big board whole while the menu is open", async () => {
