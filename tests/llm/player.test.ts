@@ -7,6 +7,7 @@ import {
 } from "../../src/core/index.ts";
 import {
   createLlmPlayer,
+  type LlmPlayerOptions,
   createMockProvider,
   type Goal,
   ProviderError,
@@ -305,12 +306,17 @@ test("reports each request as waiting until its answer starts", async () => {
 });
 
 describe("goal", () => {
-  async function promptWith(goal?: Goal) {
+  async function promptWith(goal?: Goal, extra: Partial<LlmPlayerOptions> = {}) {
     const provider = createMockProvider([move("c5"), say("")]);
     const human = createHumanPlayer();
     const match = createMatch(createGame({ maxIllegalAttempts: { black: 3 } }), {
       white: human,
-      black: createLlmPlayer({ provider, model: "m", ...(goal !== undefined && { goal }) }),
+      black: createLlmPlayer({
+        provider,
+        model: "m",
+        ...(goal !== undefined && { goal }),
+        ...extra,
+      }),
     });
     match.start();
     human.submit("e4");
@@ -322,10 +328,32 @@ describe("goal", () => {
   test.each([
     ["play", "Your goal is to play chess."],
     ["win", "Your goal is to win the game."],
+    [
+      "tutor",
+      "Your goal is to teach your opponent. Every turn, comment briefly on their last move and explain yours.",
+    ],
   ] as const)("%s adds only its sentence to the system prompt", async (goal, sentence) => {
     const plain = await promptWith();
     expect(plain).not.toContain("Your goal");
     expect(await promptWith(goal)).toBe(plain.replace("as black. ", `as black. ${sentence} `));
+  });
+
+  test("tutor between two models teaches the people watching", async () => {
+    expect(await promptWith("tutor", { audience: "spectators" })).toContain(
+      "Your goal is to teach the people watching. Every turn, comment briefly on your opponent's " +
+        "last move and explain yours.",
+    );
+  });
+
+  test.each([
+    ["Attack the king.", "Attack the king."],
+    ["  Attack the king  ", "Attack the king."],
+    ["Attack the king!\n", "Attack the king!"],
+  ])("custom %p is the goal sentence", async (customGoal, sentence) => {
+    const plain = await promptWith();
+    expect(await promptWith("custom", { customGoal })).toBe(
+      plain.replace("as black. ", `as black. ${sentence} `),
+    );
   });
 });
 

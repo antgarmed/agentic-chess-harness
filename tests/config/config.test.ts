@@ -213,10 +213,35 @@ model = "big"
     expect(parseConfig(own).goal).toBe("play");
   });
 
+  test("can each have a goal of their own", () => {
+    const own = text.replace(
+      'model = "small"',
+      'model = "small"\ngoal = "custom"\ncustom_goal = "Attack the king."',
+    );
+    const { match } = between(own);
+    expect(match.white).toMatchObject({ goal: "custom", customGoal: "Attack the king." });
+    expect(match.black.customGoal).toBeUndefined();
+  });
+
+  test("reads the custom goal of [defaults]", () => {
+    const own = EXAMPLE_CONFIG.replace('# goal = "win"', 'goal = "custom"\ncustom_goal = "Draw."');
+    expect(parseConfig(own)).toMatchObject({ goal: "custom", customGoal: "Draw." });
+  });
+
+  test.each([
+    ['goal = "custom"', '[players.a] needs a non-empty string "custom_goal"'],
+    ['goal = "custom"\ncustom_goal = " "', '[players.a] needs a non-empty string "custom_goal"'],
+    ['goal = "win"\ncustom_goal = "x"', '[players.a] "custom_goal" is only for goal = "custom"'],
+    ['custom_goal = "x"', '[players.a] "custom_goal" is only for goal = "custom"'],
+  ])("refuses %p", (keys, message) => {
+    const own = text.replace('model = "small"', `model = "small"\n${keys}`);
+    expect(() => parseConfig(own, { white: "a", black: "b" })).toThrow(message);
+  });
+
   test("refuses an unknown goal", () => {
     const own = text.replace('model = "small"', 'model = "small"\ngoal = "draw"');
     expect(() => parseConfig(own, { white: "a", black: "b" })).toThrow(
-      '[players.a] "goal" must be "play" or "win"',
+      '[players.a] "goal" must be "play", "win", "tutor" or "custom"',
     );
   });
 

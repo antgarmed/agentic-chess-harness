@@ -33,6 +33,12 @@ test("takes the settings of the game, and the address and key of the configurati
   expect(player.provider).toEqual({ ...now, preserveReasoning: "off" });
 });
 
+test("keeps a custom goal", async () => {
+  const saved = { ...entry, goal: "custom" as const, customGoal: "Attack the king." };
+  const player = await savedPlayer(saved, () => Promise.resolve(now));
+  expect(player).toMatchObject({ goal: "custom", customGoal: "Attack the king." });
+});
+
 test("refuses a provider that changed its type", async () => {
   const google: ProviderConfig = { ...now, type: "google" };
   await expect(savedPlayer(entry, () => Promise.resolve(google))).rejects.toThrow(
