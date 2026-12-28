@@ -56,9 +56,11 @@ describe("game view", () => {
     view.click("e4");
     await Bun.sleep(0);
     expect(view.figures().moves).toEqual(["e4"]);
-    // Not the user's turn any more.
+    // Not the user's turn any more: a piece can be picked, not moved.
     view.click("d2");
-    expect(view.figures().picked).toEqual({});
+    view.click("d4");
+    expect(view.figures().picked).toEqual({ selected: "d2" });
+    expect(view.figures().moves).toEqual(["e4"]);
     session.match.dispose();
   });
 
@@ -93,4 +95,46 @@ describe("game view", () => {
     expect(view.figures().moves.at(-1)).toBe("exd8=N");
     session.match.dispose();
   });
+});
+
+test("lets the user move while the model still writes, and keeps what it says with its move", async () => {
+  const think = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  let requests = 0;
+  const { session, view } = open({
+    async complete() {
+      requests++;
+      if (requests === 1) {
+        await think.promise;
+        return { toolCalls: [{ id: "1", name: "play_move", arguments: '{"move":"e5"}' }] };
+      }
+      if (requests === 2) {
+        await finish.promise;
+        return { text: "Done with e5.", toolCalls: [] };
+      }
+      return new Promise(() => {});
+    },
+  });
+  view.click("e2");
+  view.click("e4");
+  await Bun.sleep(5);
+
+  // A piece can be picked while the model thinks, and stays picked as it moves.
+  view.click("d2");
+  view.click("d4");
+  expect(view.status()).toBe("It is not your turn yet.");
+  think.resolve();
+  await Bun.sleep(5);
+  expect(view.figures().picked).toEqual({ selected: "d2" });
+  expect(view.status()).toBe("Your move (white). Black is finishing its turn…");
+
+  view.click("d4");
+  expect(view.figures().moves).toEqual(["e4", "e5", "d4"]);
+  finish.resolve();
+  await Bun.sleep(5);
+  const lines = view.transcript().map((line) => line.map(({ text }) => text).join(""));
+  const said = lines.indexOf("  Done with e5.");
+  expect(said).toBeGreaterThan(-1);
+  expect(said).toBeLessThan(lines.findIndex((line) => line.includes("2. d4")));
+  session.match.dispose();
 });

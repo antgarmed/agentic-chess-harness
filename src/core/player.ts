@@ -27,6 +27,11 @@ export interface Turn {
 /** Whoever plays a side: a human, a model or a script. The match treats them all alike. */
 export interface Player {
   /**
+   * Is given its turn as soon as the opponent has moved, while the opponent is still closing its
+   * own, instead of once it has. For a player that does not need what is said after a move.
+   */
+  readonly immediate?: true;
+  /**
    * Resolves when the turn is complete, which may be after the move, for instance to comment.
    * Rejects on technical errors or when `signal` aborts. Before a move, a rejection pauses the
    * match; after it, the move stands. Calls on an expired turn have no effect.

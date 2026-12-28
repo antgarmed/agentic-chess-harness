@@ -175,7 +175,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
 
   function click(square: string | undefined): void {
     const { game } = session.match.snapshot();
-    if (game.outcome || game.turn !== user) return;
+    if (game.outcome || !user) return;
     notice = undefined;
     copy = undefined;
     if (promoting !== undefined) {
@@ -190,6 +190,10 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       return;
     }
     if (selected === undefined) return;
+    if (game.turn !== user) {
+      notice = "It is not your turn yet.";
+      return;
+    }
     const moves = movesTo(square);
     if (moves.length > 1) promoting = square;
     else if (moves[0]) play(moves[0]);
@@ -240,7 +244,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       // Two models are told apart by their names, as on the rest of the screen.
       const side = session.human ? SIDE[model] : name(model);
       if (game.turn !== model && session.human)
-        return `${side} is finishing its turn, wait to move…`;
+        return `Your move (${user}). ${side} is finishing its turn…`;
       // Attempts are counted per turn, so both figures belong to this one.
       const tries = game.illegalAttempts;
       const attempt =
@@ -289,7 +293,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       const at = ply ?? session.match.snapshot().game.history.length;
       const called = event.color !== user;
       transcript.move(event.color, event.move, at, called);
-      unpick();
+      // The model's move leaves the user's piece picked, unless it takes it.
+      if (event.color === user || (selected !== undefined && !owns(selected))) unpick();
+      else promoting = undefined;
       // What was said about the previous position no longer applies.
       notice = undefined;
       copy = undefined;
@@ -298,7 +304,8 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     } else if (event.type === "reply_error") {
       warn(`No reply: ${event.error.message}`);
     } else if (event.type === "comment") {
-      transcript.comment(event.color, event.text, event.replyTo !== undefined);
+      const reply = event.replyTo !== undefined;
+      transcript.comment(event.color, event.text, reply, event.closing);
       const text = event.text.trim();
       if (text) remark(event.color, `“${text}”`);
     } else if (event.type === "rejected" && event.color !== user) {
@@ -386,7 +393,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
         color,
         // A paused game between models asks nobody, though it is the turn of one of them.
         active:
-          !game.outcome && (thinking ?? (paused && !session.human ? null : game.turn)) === color,
+          !game.outcome &&
+          ((thinking ?? (paused && !session.human ? null : game.turn)) === color ||
+            (color === user && game.turn === user)),
         ...(color !== user && {
           model: { rejected: rejections[color], ...session.usage(color) },
         }),
