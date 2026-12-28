@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type Action, readArguments } from "../src/cli.ts";
 
 /** Runs the program with `config` in an empty home. */
 function ach(args: string[], config = "") {
@@ -46,4 +47,34 @@ test("says when there is no such game", () => {
   const run = ach(["--resume", "nothing"], config);
   expect(run.code).toBe(1);
   expect(run.error).toContain("There is no saved game nothing");
+});
+
+test.each<[string, Action]>([
+  ["", { action: "play", sides: {} }],
+  ["--white a --black b", { action: "play", sides: { white: "a", black: "b" } }],
+  ["--black human", { action: "play", sides: { black: "human" } }],
+  ["--mock", { action: "mock" }],
+  ["--resume x", { action: "resume", id: "x" }],
+  ["login chatgpt", { action: "account", command: "login" }],
+  ["logout chatgpt", { action: "account", command: "logout" }],
+  ["models chatgpt", { action: "account", command: "models" }],
+  ["--mock --check", { action: "check" }],
+  ["--check --version", { action: "version" }],
+  ["--version --help", { action: "help" }],
+])("reads the arguments %p", (line, action) => {
+  expect(readArguments(line === "" ? [] : line.split(" "))).toEqual(action);
+});
+
+test.each([
+  ["login", "Usage: ach login chatgpt"],
+  ["models openai", "Usage: ach models chatgpt"],
+  ["--white", "--white needs the name of a player"],
+  ["--black --mock", "--black needs the name of a player"],
+  ["--resume", "--resume needs the id of a game"],
+  ["--help --nothing", "Unknown option: --nothing"],
+  ["--white human --black human", "Only one side can be human"],
+  ["--mock --black a", "--mock does not take players"],
+  ["--resume x --mock", "--resume takes the players of the saved game"],
+])("refuses the arguments %p", (line, message) => {
+  expect(readArguments(line.split(" "))).toEqual({ action: "error", message });
 });
