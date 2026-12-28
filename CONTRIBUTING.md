@@ -10,7 +10,8 @@ Every pull request has an associated issue. Open the issue first if there is non
 `Closes #N` in the pull request description, so merging closes it. When one issue takes several pull
 requests, write `Part of #N` in all but the last one.
 
-The release pull requests that release-please opens are the only exception.
+The release pull requests that release-please opens and the updates that Dependabot opens are the only
+exceptions.
 
 ## Writing an issue
 

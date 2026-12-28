@@ -1,0 +1,17 @@
+# Actions are pinned to commits, which never move on their own. Dependabot proposes the updates.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A compromised release is usually found within days.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    # The title has to be a Conventional Commit, and these are the labels of CONTRIBUTING.md.
+    commit-message:
+      prefix: ci
+    labels: ["type:ci", "area:repo"]
