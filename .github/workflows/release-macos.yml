@@ -1,0 +1,92 @@
+name: Release macOS
+
+# Adds the macOS downloads to a release that is already published. release.yml starts it, and it can
+# be run by hand with the tag of a release that lacks them.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release to add the macOS downloads to, such as v1.2.3
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-macos-${{ inputs.tag }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    # To upload to the release.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          # Keeps the write token away from the code this job runs.
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bun run build
+      - run: bun run package
+      - run: |
+          cd dist/release
+          mkdir unpacked
+          tar -xzf ./ach-*.tar.gz -C unpacked
+          ./unpacked/ach-*/ach --version
+          ./unpacked/ach-*/ach --check
+          # Apple silicon kills an executable whose signature does not match it.
+          codesign --verify --strict ./unpacked/ach-*/ach
+          rm -r unpacked
+      - run: gh release upload "$TAG" dist/release/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+
+  # Runs even if a build failed or found no runner: it lists what did arrive and reports the rest.
+  finish:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - run: gh release download "$TAG" --dir files
+      - run: rm -f files/SHA256SUMS && cd files && sha256sum -- * > ../SHA256SUMS
+      - run: gh release upload "$TAG" SHA256SUMS --clobber
+      - name: Report missing archives in an issue
+        run: |
+          title="macOS archives are missing from $TAG"
+          issue=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          missing=""
+          for arch in arm64 x64; do
+            file="ach-${TAG#v}-macos-$arch.tar.gz"
+            [ -f "files/$file" ] || missing="$missing $file"
+          done
+          if [ -z "$missing" ]; then
+            if [ -n "$issue" ]; then gh issue close "$issue" --comment "Added to the release."; fi
+            exit 0
+          fi
+          if [ -z "$issue" ]; then
+            body=$(printf '### Problem\nThe release %s lacks:%s. See %s\n\n### Proposal\nRun the `Release macOS` workflow with the tag `%s`.' \
+              "$TAG" "$missing" "$RUN_URL" "$TAG")
+            gh issue create --title "$title" --body "$body" --label type:ci --label area:repo \
+              --assignee "$GITHUB_REPOSITORY_OWNER"
+          fi
+          exit 1
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

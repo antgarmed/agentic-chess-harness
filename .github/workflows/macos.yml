@@ -1,0 +1,43 @@
+name: macOS
+
+# Not a required check, and not run on pull requests: macOS runners can take hours to start, or never
+# do. It runs once a change is on main, so a broken build shows up before the next release. A pull
+# request that changes this file runs it too.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [.github/workflows/macos.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple silicon and Intel: `bun compile` only builds for the architecture it runs on.
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bun run build
+      - run: bun run package
+      - run: |
+          cd dist/release
+          tar -xzf ./*.tar.gz
+          ./ach-*/ach --version
+          ./ach-*/ach --check
+          # Apple silicon kills an executable whose signature does not match it.
+          codesign --verify --strict ./ach-*/ach

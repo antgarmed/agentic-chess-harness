@@ -308,6 +308,11 @@ bun run typecheck   # strict type check with `bun check`
 next version and `CHANGELOG.md`, both taken from the commit titles on `main`. Merging it publishes
 the release, with the executables, their checksums and the sources of the LGPL code they contain.
 
+A release is published as soon as the Linux and Windows executables are ready. The macOS ones are
+added to it later, by the `Release macOS` workflow, because their runners can be slow to start. If
+one is missing, that workflow opens an issue; run it again from the Actions tab with the tag of the
+release.
+
 While the version is `0.x`, `feat` and breaking changes raise the minor version and `fix` the patch.
 Mark a breaking change with `!` in the pull request title (`feat!: ...`): squash commits have no
 body to say it in.

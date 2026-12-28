@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-26, macos-15-intel]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -37,7 +37,5 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then "$SYSTEMROOT/System32/tar.exe" -xf ./*.zip; else tar -xzf ./*.tar.gz; fi
           ./ach-*/ach --version
           ./ach-*/ach --check
-          # Apple silicon kills an executable whose signature does not match it.
-          if [ "$RUNNER_OS" = macOS ]; then codesign --verify --strict ./ach-*/ach; fi
           rm -r ./ach-*/
         shell: bash
