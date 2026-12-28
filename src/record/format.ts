@@ -8,6 +8,7 @@ import type {
   Message,
   ModelResponse,
   ProviderErrorCode,
+  QueryTool,
   ToolDefinition,
 } from "../llm/index.ts";
 
@@ -30,6 +31,10 @@ export type PlayerEntry =
       maxIllegalAttempts: number;
       detailedRejections: boolean;
       legalMovesOnRejection: boolean;
+      /** Its query tools. Absent when it has none. */
+      tools?: readonly QueryTool[];
+      /** Queries a turn allows, for a model with query tools. */
+      maxToolQueries?: number;
     };
 
 /** What identifies a game, known before it starts. It must never hold credentials. */
@@ -80,6 +85,8 @@ export type GameLine =
       reason: RejectionReason;
       attemptsLeft?: number;
     }
+  /** A query of a model and what it was answered. */
+  | { type: "tool_call"; color: Color; name: string; arguments: string; result: string }
   /** What the user said to the model of `color`. Its answer is a `comment`. */
   | { type: "chat"; color: Color; text: string }
   | { type: "comment"; color: Color; text: string }

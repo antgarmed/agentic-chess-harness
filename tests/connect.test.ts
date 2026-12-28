@@ -82,12 +82,13 @@ describe("a saved connection", () => {
   ] as const)("keeps only the listed settings: %o", async (connection) => {
     const provider = { ...settings, ...connection, secret: "not listed" };
     const made = await modelSettings(
-      { provider, model: "m", legalMovesOnRejection: true },
+      { provider, model: "m", legalMovesOnRejection: true, tools: ["get_attackers"] },
       { ...signedIn, env: { KEY: "k" } },
     );
 
     const expected: Record<string, unknown> = { ...settings, ...connection };
     delete expected["apiKeyEnv"];
     expect(made.connection).toEqual(expected);
+    expect(made.tools).toEqual(["get_attackers"]);
   });
 });

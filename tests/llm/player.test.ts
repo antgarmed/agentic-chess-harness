@@ -462,3 +462,84 @@ describe("messages from the user", () => {
     expect(match.snapshot().error).toBeUndefined();
   });
 });
+
+describe("query tools", () => {
+  const ask = (id: string) => call("{}", id, "get_legal_moves");
+
+  async function play(script: ScriptStep[], options: Partial<LlmPlayerOptions> = {}) {
+    const provider = createMockProvider(script);
+    const human = createHumanPlayer();
+    const match = createMatch(createGame({ maxIllegalAttempts: { black: 3 } }), {
+      white: human,
+      black: createLlmPlayer({ provider, model: "m", tools: ["get_legal_moves"], ...options }),
+    });
+    const events: MatchEvent[] = [];
+    match.subscribe((event) => events.push(event));
+    match.start();
+    human.submit("e4");
+    await flush();
+    return { provider, match, events };
+  }
+
+  test("answers a query before the move, at no attempt", async () => {
+    const { provider, match, events } = await play([ask("q"), move("c5"), say("Done.")]);
+    expect(provider.requests[0]?.tools.map((tool) => tool.name)).toEqual([
+      "play_move",
+      "get_legal_moves",
+    ]);
+    expect(content(provider.requests[1]?.messages.at(-1))["legal_moves"]).toContain("c5");
+    expect(events.filter((event) => event.type === "query")).toHaveLength(1);
+    expect(events.filter((event) => event.type === "rejected")).toEqual([]);
+    expect(match.snapshot().game.history).toHaveLength(2);
+  });
+
+  test("does not tell the limit, and counts each query over it as an attempt", async () => {
+    const script = [ask("1"), ask("2"), ask("3"), ask("4")];
+    const { provider, match, events } = await play(script, { maxToolQueries: 1 });
+    expect(events.filter((event) => event.type === "query")).toHaveLength(1);
+    const [system] = provider.requests[0]?.messages ?? [];
+    expect((system as { content: string }).content).not.toMatch(/quer|limit/i);
+    expect(content(provider.requests[1]?.messages.at(-1))).not.toHaveProperty("queries_left");
+    expect(content(provider.requests[2]?.messages.at(-1))).toMatchObject({
+      status: "rejected",
+      reason: "query_limit",
+      attempts_left: 2,
+    });
+    expect(match.snapshot().game.outcome).toEqual({ kind: "illegal_attempts", winner: "white" });
+  });
+
+  test("starts the count again in the next turn", async () => {
+    const provider = createMockProvider([ask("1"), move("c5"), say("."), ask("2"), say(".")]);
+    const human = createHumanPlayer();
+    const events: MatchEvent[] = [];
+    const match = createMatch(createGame({ maxIllegalAttempts: { black: 3 } }), {
+      white: human,
+      black: createLlmPlayer({
+        provider,
+        model: "m",
+        tools: ["get_legal_moves"],
+        maxToolQueries: 1,
+      }),
+    });
+    match.subscribe((event) => events.push(event));
+    match.start();
+    human.submit("e4");
+    await flush();
+    human.submit("Nf3");
+    await flush();
+    expect(events.filter((event) => event.type === "query")).toHaveLength(2);
+  });
+
+  test("treats a tool that is off as unknown", async () => {
+    const { events, provider } = await play([ask("q"), move("c5"), say(".")], { tools: [] });
+    expect(events.filter((event) => event.type === "query")).toEqual([]);
+    expect(content(provider.requests[1]?.messages.at(-1))["reason"]).toBe("unknown_tool");
+  });
+
+  test("answers no query after the move", async () => {
+    const both = { toolCalls: [...move("c5", "m").toolCalls, ...ask("q").toolCalls] };
+    const { events, match } = await play([both]);
+    expect(events.filter((event) => event.type === "query")).toEqual([]);
+    expect(match.snapshot().game.history).toHaveLength(2);
+  });
+});

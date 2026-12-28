@@ -91,6 +91,7 @@ export async function configuredOptions(
       models,
       maxIllegalAttempts: config.maxIllegalAttempts,
       maxMoves: config.maxMoves,
+      maxToolQueries: config.maxToolQueries,
       detailedRejections: config.detailedRejections,
       record: { directory: games, version },
     }),
@@ -112,6 +113,7 @@ export async function resumedOptions(
   const titled: Partial<Record<Color, TitleModel>> = {};
   let maxIllegalAttempts = 3;
   let detailedRejections = true;
+  let maxToolQueries: number | undefined;
   for (const [color, entry] of [
     ["white", white],
     ["black", black],
@@ -119,6 +121,7 @@ export async function resumedOptions(
     if (entry.type !== "llm") continue;
     ({ maxIllegalAttempts } = entry);
     detailedRejections = entry.detailedRejections ?? false;
+    maxToolQueries = entry.maxToolQueries ?? maxToolQueries;
     titled[color] = { ...entry, provider: String(entry.provider?.["name"]) };
     models[color] = isMock(entry)
       ? { provider: createDemoProvider(), model: "mock", connection: { name: "mock" } }
@@ -134,6 +137,7 @@ export async function resumedOptions(
       maxIllegalAttempts,
       ...(maxMoves !== undefined && { maxMoves }),
       detailedRejections,
+      ...(maxToolQueries !== undefined && { maxToolQueries }),
       record: { directory: games, version },
       resume: saved,
     }),

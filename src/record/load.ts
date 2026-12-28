@@ -177,7 +177,7 @@ function replay(lines: Line[]): Omit<SavedGame, "path" | "size" | "release"> {
       told(color, { status: "accepted", san, uci });
     } else if (line.type === "move_rejected") {
       const { color, input, reason, attemptsLeft } = line;
-      game.miss();
+      game.miss(reason === "query_limit" ? reason : "no_move");
       const rejection = {
         status: "rejected" as const,
         reason,
@@ -185,6 +185,10 @@ function replay(lines: Line[]): Omit<SavedGame, "path" | "size" | "release"> {
       };
       events.push({ type: "rejected", color, rejection, ...(input !== undefined && { input }) });
       told(color, rejection);
+    } else if (line.type === "tool_call") {
+      const { color, name, arguments: args, result } = line;
+      events.push({ type: "query", color, name, arguments: args, result });
+      pending[color]?.results.push(result);
     } else if (line.type === "chat") {
       events.push({ type: "message", color: line.color, text: line.text });
     } else if (line.type === "comment") {

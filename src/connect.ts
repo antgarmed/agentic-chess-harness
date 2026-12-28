@@ -43,6 +43,7 @@ export async function modelSettings(
     legalMovesOnRejection: player.legalMovesOnRejection,
     ...(goal !== undefined && { goal }),
     ...(customGoal !== undefined && { customGoal }),
+    ...(player.tools !== undefined && { tools: player.tools }),
     connection: savedConnection(provider),
   };
 }

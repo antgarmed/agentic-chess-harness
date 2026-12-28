@@ -262,3 +262,39 @@ describe("resuming a game", () => {
     expect(readdirSync(directory)).toEqual(["bad.jsonl"]);
   });
 });
+
+describe("resuming a game with query tools", () => {
+  const query = { id: "q", name: "get_legal_moves", arguments: "{}" };
+  const models = (provider: ModelProvider) => ({
+    black: { provider, model: "m", tools: ["get_legal_moves" as const] },
+  });
+
+  test("brings back the answer no request has shown yet, and the query", async () => {
+    let asked = 0;
+    // Asks once and never gets to send the answer.
+    const provider: ModelProvider = {
+      complete: (request, signal) =>
+        asked++ === 0 ? Promise.resolve({ toolCalls: [query] }) : silent.complete(request, signal),
+    };
+    const first = open(models(provider));
+    first.match.snapshot();
+    first.human?.submit("e4");
+    await settle();
+    leave(first);
+    // Without the request that carried the answer.
+    const path = join(directory, file());
+    const lines = text().split("\n");
+    const at = lines.findIndex((line) => line.includes('"type":"tool_call"'));
+    expect(at).toBeGreaterThan(0);
+    writeFileSync(path, `${lines.slice(0, at + 1).join("\n")}\n`);
+
+    const saved = openSavedGame(directory, file());
+    saved.release();
+    expect(saved.header.black).toMatchObject({ tools: ["get_legal_moves"], maxToolQueries: 10 });
+    expect(saved.events.filter((event) => event.type === "query")).toHaveLength(1);
+    const messages = saved.conversations.black?.messages ?? [];
+    expect(unanswered(messages)).toEqual([]);
+    expect(messages.at(-1)).toMatchObject({ role: "tool", toolCallId: "q" });
+    expect((messages.at(-1) as { content: string }).content).toContain('"legal_moves"');
+  });
+});

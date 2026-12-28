@@ -138,3 +138,32 @@ test("lets the user move while the model still writes, and keeps what it says wi
   expect(said).toBeLessThan(lines.findIndex((line) => line.includes("2. d4")));
   session.match.dispose();
 });
+
+test("shows each query and counts them", async () => {
+  const query = { id: "q", name: "get_attackers", arguments: '{"square":"e4"}' };
+  const script = createMockProvider([{ toolCalls: [query] }]);
+  let requests = 0;
+  const session = createSessionFactory({
+    models: {
+      black: {
+        // Asks once and then keeps thinking.
+        provider: {
+          complete: (request, signal) =>
+            requests++ === 0 ? script.complete(request, signal) : silent.complete(request, signal),
+        },
+        model: "m",
+        tools: ["get_attackers"],
+      },
+    },
+    maxIllegalAttempts: 3,
+  })();
+  const view = createGameView(session, () => 0);
+  session.match.subscribe((event) => view.handle(event));
+  session.match.start();
+  view.submit("e4", { newGame: () => {}, quit: () => {}, copy: () => {} });
+  await Bun.sleep(5);
+  const lines = view.transcript().map((line) => line.map(({ text }) => text).join(""));
+  expect(lines).toContain("  ⎿ get_attackers(e4) → white: none · black: none");
+  expect(view.status()).toBe("Waiting for the model… 0 s · 1 query");
+  session.match.dispose();
+});

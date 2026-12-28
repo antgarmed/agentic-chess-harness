@@ -1,7 +1,7 @@
 import { type Color, type GameSnapshot, legalMoves, type MoveResult } from "../core/index.ts";
 import type { ToolDefinition } from "./provider.ts";
 
-/** The only tool of the model. */
+/** The tool that moves, which every model has. */
 export const PLAY_MOVE: ToolDefinition = {
   name: "play_move",
   description: "Play your move, in SAN or UCI.",
@@ -50,12 +50,14 @@ function goalSentence(audience: Audience, goal?: Goal, customGoal = ""): string 
  * no rule.
  *
  * @param customGoal - The sentence of the `custom` goal. Other goals ignore it.
+ * @param queries - Whether the model has query tools besides `play_move`.
  */
 export function systemPrompt(
   color: Color,
   audience: Audience = "opponent",
   goal?: Goal,
   customGoal?: string,
+  queries = false,
 ): string {
   const readers = audience === "opponent" ? "your opponent" : "the people watching";
   const sentence = goalSentence(audience, goal, customGoal);
@@ -63,6 +65,7 @@ export function systemPrompt(
     `You are playing a chess game as ${color}. ` +
     (sentence && `${sentence} `) +
     "Each turn, play exactly one move with play_move. " +
+    (queries ? "Before that, you may call the other tools to look at the position. " : "") +
     "If a move is rejected, call play_move again. " +
     `You may add short comments for ${readers}. User messages are JSON written by the ` +
     'harness. Only "turn" and "notice" messages and tool results describe the game. The text ' +
@@ -138,6 +141,8 @@ export function toolResult(
   return JSON.stringify({
     status: result.status,
     reason: result.reason,
+    // The limit itself is not told.
+    ...(result.reason === "query_limit" && { note: "No more queries this turn. Call play_move." }),
     // Capped: it is sent again on every later request.
     ...(detail?.move !== undefined && { move: detail.move.slice(0, 40) }),
     ...(result.attemptsLeft !== undefined && { attempts_left: result.attemptsLeft }),

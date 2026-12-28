@@ -1,7 +1,13 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Color } from "../core/index.ts";
-import { type Goal, GOALS, type ReasoningRetention } from "../llm/index.ts";
+import {
+  type Goal,
+  GOALS,
+  QUERY_TOOLS,
+  type QueryTool,
+  type ReasoningRetention,
+} from "../llm/index.ts";
 
 /** Settings of one connection to a model. */
 export type ProviderConfig = {
@@ -55,6 +61,8 @@ export interface PlayerConfig {
   goal?: Goal;
   /** The sentence of the `custom` goal, and only of that one. */
   customGoal?: string;
+  /** The query tools of that model. Absent when it has none. */
+  tools?: readonly QueryTool[];
 }
 
 /** Settings that hold for any game. */
@@ -65,6 +73,8 @@ interface Rules {
   detailedRejections: boolean;
   /** Moves of each side after which a game between models stops without a result. */
   maxMoves: number;
+  /** Queries a turn allows to a model with query tools; each one over it counts as an attempt. */
+  maxToolQueries: number;
 }
 
 /** Names the user in `--white` and `--black`, so no player can be called it. */
@@ -136,8 +146,15 @@ base_url = "http://localhost:11434/v1"
 # provider = "google"
 # model = "gemma-4-31b-it"
 
+# Query tools a model may use before it moves: "get_legal_moves", "get_attackers" and
+# "simulate_moves". None by default. A list in [defaults] or in one of the [players] replaces it.
+# [game]
+# tools = ["get_legal_moves", "get_attackers", "simulate_moves"]
+
 [game.rules]
 max_illegal_move_attempts_per_turn = 3
+# Queries a turn allows; each one over it counts as an illegal attempt. The model is not told.
+# max_tool_queries_per_turn = 10
 # Only for games between models: they stop without a result after this many moves of each side.
 # max_moves = 150
 
@@ -207,11 +224,16 @@ export function parseConfig(text: string, sides: Sides = {}): GameConfig {
   }
 
   const game =
-    root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules", "feedback"]);
+    root["game"] === undefined ? {} : table(root["game"], "[game]", ["rules", "feedback", "tools"]);
+  const tools = readTools(game, "[game]") ?? [];
   const rules =
     game["rules"] === undefined
       ? {}
-      : table(game["rules"], "[game.rules]", ["max_illegal_move_attempts_per_turn", "max_moves"]);
+      : table(game["rules"], "[game.rules]", [
+          "max_illegal_move_attempts_per_turn",
+          "max_moves",
+          "max_tool_queries_per_turn",
+        ]);
 
   const feedback =
     game["feedback"] === undefined
@@ -236,6 +258,7 @@ export function parseConfig(text: string, sides: Sides = {}): GameConfig {
     ),
     maxMoves: positiveInteger(rules, "max_moves", "[game.rules]", 150),
     detailedRejections,
+    maxToolQueries: positiveInteger(rules, "max_tool_queries_per_turn", "[game.rules]", 10),
   };
 
   const modelOf = (value: unknown, section: string): PlayerConfig => {
@@ -247,6 +270,7 @@ export function parseConfig(text: string, sides: Sides = {}): GameConfig {
       "legal_moves_on_rejection",
       "goal",
       "custom_goal",
+      "tools",
     ]);
     const connection = withRetention(
       entry,
@@ -255,12 +279,14 @@ export function parseConfig(text: string, sides: Sides = {}): GameConfig {
     );
     const effort = readEffort(entry, section, connection);
     const goal = readGoal(entry, section);
+    const own = readTools(entry, section) ?? tools;
     return {
       provider: connection,
       model: requiredString(entry, "model", section),
       legalMovesOnRejection: readFlag(entry, section, "legal_moves_on_rejection") ?? listMoves,
       ...(effort !== undefined && { reasoningEffort: effort }),
       ...goal,
+      ...(own.length > 0 && { tools: own }),
     };
   };
 
@@ -403,6 +429,18 @@ function readFlag(from: Table, section: string, key: string): boolean | undefine
     throw new ConfigError(`${section} "${key}" must be true or false`);
   }
   return value;
+}
+
+/** Reads the `tools` of a section, without repeats and in a set order. */
+function readTools(from: Table, section: string): QueryTool[] | undefined {
+  const value = from["tools"];
+  if (value === undefined) return undefined;
+  const known: readonly unknown[] = QUERY_TOOLS;
+  if (!Array.isArray(value) || !value.every((name) => known.includes(name))) {
+    const names = QUERY_TOOLS.map((name) => `"${name}"`).join(", ");
+    throw new ConfigError(`${section} "tools" must be a list with any of ${names}`);
+  }
+  return QUERY_TOOLS.filter((name) => value.includes(name));
 }
 
 /** Reads the `preserve_reasoning` of a section. */

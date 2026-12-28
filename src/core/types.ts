@@ -32,6 +32,8 @@ export type RejectionReason =
   | "promotion_required"
   /** The player answered without a move. */
   | "no_move"
+  /** The player asked about the position more times than a turn allows. */
+  | "query_limit"
   /** The turn has ended or the game is finished. Never counts as an attempt. */
   | "turn_over";
 
