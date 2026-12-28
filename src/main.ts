@@ -11,6 +11,7 @@ import { CREDENTIALS, GAMES } from "./paths.ts";
 import { openSavedGame, ResumeError } from "./record/index.ts";
 import { mountApp, RENDERER_OPTIONS } from "./tui/app.ts";
 import type { Session } from "./tui/session.ts";
+import { UciError } from "./uci/index.ts";
 
 const chatGpt = () => createChatGpt({ store: new CredentialStore(CREDENTIALS) });
 
@@ -72,6 +73,8 @@ async function main(args: string[]): Promise<number> {
   }
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     console.error("ach needs an interactive terminal");
+    // A running engine would keep the program from ending.
+    options.close?.();
     return 1;
   }
   mountApp(await createCliRenderer(RENDERER_OPTIONS), { ...options, onLeave: sayHowToResume });
@@ -84,7 +87,8 @@ try {
   if (!(
     error instanceof ConfigError ||
     error instanceof AuthError ||
-    error instanceof ResumeError
+    error instanceof ResumeError ||
+    error instanceof UciError
   )) {
     throw error;
   }

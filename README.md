@@ -4,7 +4,8 @@ A harness for LLMs to play chess without a chess engine choosing their moves. Th
 the game state, enforces the rules and gives the model its context and tools. The model alone
 picks the moves.
 
-**Status:** early. In the terminal, you play against a model, or you watch two models play.
+**Status:** early. In the terminal, you play against a model or a chess engine, or you watch two of
+them play.
 
 ## Requirements
 
@@ -259,6 +260,45 @@ game between two players does not need `[defaults]`. The
 same player can take both sides. The game starts by itself; `/pause` stops it after the turn in
 progress and `/resume` goes on. The models don't get each other's comments. A game that reaches
 `max_moves` moves of each side (150 by default) ends without a result, which is not a draw.
+
+## Chess engines
+
+A player can be a chess engine that speaks UCI, such as [Stockfish](https://stockfishchess.org).
+ACH includes none: install it yourself.
+
+```toml
+[players.stockfish]
+type = "uci"             # "llm" by default, a model
+command = "stockfish"    # on your PATH, or a full path such as 'C:\engines\stockfish.exe'
+# args = []
+move_time_ms = 1000      # or depth, or nodes: only one
+
+[players.stockfish.options]
+UCI_LimitStrength = true
+UCI_Elo = 1500
+```
+
+```sh
+ach --black stockfish                   # you against the engine
+ach --white qwen --black stockfish      # a model against it
+```
+
+The limit of each move is one of `move_time_ms`, `depth` or `nodes`, and 1000 ms when none is given.
+`nodes` does not depend on how fast your computer is, so it is the one to compare results with.
+
+`options` are sent to the engine as they are. One it does not have, or a value out of its range, is
+an error at start. Several strengths are several players. In Stockfish, `UCI_Elo` only counts with
+`UCI_LimitStrength` and starts at 1320, a figure calibrated for much longer games than one second
+per move; to play weaker than that, lower `Skill Level` (0 to 20) and `nodes` instead.
+
+The engine is only your opponent, or a model's: nothing it says besides its move, such as its
+evaluation, is shown or reaches a model. You cannot write to it. An engine that crashes, gives no
+answer for `timeout_seconds` (60 by default) or answers with an illegal move pauses the game, never
+loses it; `/retry` starts it again. `max_moves` applies to any game you only watch.
+
+Saved games keep the name of the engine, its limit and its options, but not `command`, `args` or
+the options that take text, which can hold paths of your computer. `--resume` takes those from your
+configuration.
 
 ## ChatGPT account
 

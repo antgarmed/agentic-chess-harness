@@ -53,6 +53,7 @@ Every issue has:
 | `area:auth`   | `src/auth`                                      |
 | `area:record` | `src/record`                                    |
 | `area:tui`    | `src/tui`                                       |
+| `area:uci`    | `src/uci`                                       |
 | `area:cli`    | The files directly in `src`, such as `main.ts`  |
 | `area:repo`   | CI, tooling and anything that cuts across areas |
 

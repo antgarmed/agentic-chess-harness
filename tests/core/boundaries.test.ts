@@ -8,11 +8,12 @@ const src = resolve(import.meta.dir, "../../src");
 /** The other folders of `src` that each folder may import. */
 const allowed: Record<string, string[]> = {
   auth: [],
-  config: ["core", "llm"],
+  config: ["core", "llm", "uci"],
   core: [],
   llm: ["core"],
-  record: ["core", "llm"],
+  record: ["core", "llm", "uci"],
   tui: ["core", "llm"],
+  uci: ["core"],
 };
 
 async function readImports(folder: string) {

@@ -1,5 +1,10 @@
 import { AuthError } from "./auth/index.ts";
-import { type PlayerConfig, type ProviderConfig, readApiKey } from "./config/index.ts";
+import {
+  type EngineConfig,
+  type PlayerConfig,
+  type ProviderConfig,
+  readApiKey,
+} from "./config/index.ts";
 import {
   createChatGptProvider,
   createGoogleProvider,
@@ -7,7 +12,8 @@ import {
   type ModelProvider,
   ProviderError,
 } from "./llm/index.ts";
-import type { ModelSettings } from "./session.ts";
+import type { EngineSettings, ModelSettings } from "./session.ts";
+import { startUciEngine } from "./uci/index.ts";
 
 /** Where the secrets of a connection come from. */
 export interface Credentials {
@@ -46,6 +52,16 @@ export async function modelSettings(
     ...(player.tools !== undefined && { tools: player.tools }),
     connection: savedConnection(provider),
   };
+}
+
+/**
+ * Starts the engine of a player, which runs until it is closed.
+ *
+ * @throws `UciError` when it cannot be started or does not take one of its options.
+ */
+export async function engineSettings(config: EngineConfig): Promise<EngineSettings> {
+  const { name, limit } = config;
+  return { name, limit, engine: await startUciEngine(config) };
 }
 
 /**

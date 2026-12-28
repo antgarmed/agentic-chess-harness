@@ -2,6 +2,7 @@ import { type Color, legalUciMoves, type MatchEvent, opponentOf } from "../core/
 import type { PendingRetry, TokenUsage } from "../llm/index.ts";
 import type { Picked } from "./board.ts";
 import {
+  canTalk,
   findCommand,
   helpText,
   matchingCommands,
@@ -24,8 +25,10 @@ export interface Side {
   color: Color;
   /** Whether it is its turn or its player is still at work. */
   active: boolean;
-  /** What its model has cost so far. Absent for the user. */
+  /** What its model has cost so far. Absent for the user and for an engine. */
   model?: { rejected: number } & Partial<TokenUsage>;
+  /** The limit of its engine, if one plays it. */
+  engine?: string;
 }
 
 /** Something a model said, or an attempt of its that was refused. */
@@ -71,6 +74,8 @@ export interface Figures {
 export interface GameView {
   /** What can be typed during this game. */
   readonly help: string;
+  /** Whether the user has an opponent to write to. */
+  readonly talks: boolean;
   /** Takes in an event of the match. */
   handle(event: MatchEvent): void;
   /** Takes in that a failed request is waiting to be sent again, or no longer is. */
@@ -109,6 +114,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   const user = session.human?.color;
   /** The side the user plays against, if they play. */
   const rival = user && opponentOf(user);
+  /** The limit of the engine of a side, if one plays it. */
+  const engine = (color: Color) => session.engines?.[color];
+  const talks = canTalk(session);
   const name = (color: Color) => (color === user ? "You" : (session.names[color] ?? SIDE[color]));
   const transcript = createTranscript(name);
   let notice: string | undefined;
@@ -219,9 +227,10 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       const looked = made ? `, ${made} ${made === 1 ? "query" : "queries"}` : "";
       return `${count} rejected ${count === 1 ? "attempt" : "attempts"}${looked}${tokens}`;
     };
-    const models = !rival
-      ? [`White: ${figures("white")}`, `Black: ${figures("black")}`]
-      : [`Model: ${figures(rival)}`];
+    const sides: readonly Color[] = rival ? [rival] : ["white", "black"];
+    const models = sides
+      .filter((color) => !engine(color))
+      .map((color) => `${rival ? "Model" : SIDE[color]}: ${figures(color)}`);
     return [`${resultText(outcome, user)}. Type /new to play again.`, ...models].join("\n");
   }
 
@@ -297,7 +306,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   function handle(event: MatchEvent, ply?: number): void {
     if (event.type === "move") {
       const at = ply ?? session.match.snapshot().game.history.length;
-      const called = event.color !== user;
+      const called = event.color !== user && !engine(event.color);
       transcript.move(event.color, event.move, at, called);
       asked = 0;
       // The model's move leaves the user's piece picked, unless it takes it.
@@ -374,6 +383,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
 
   return {
     help,
+    talks,
     handle: (event) => handle(event),
     retrying(pending) {
       // The seconds of the next request count from when it goes out.
@@ -389,7 +399,8 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       const text = typed.trim();
       if (!session.human || !text) return "";
       const { type } = readTyped(text);
-      return type === "command" ? "" : type === "move" ? "Enter: move" : "Enter: send message";
+      if (type === "message") return talks ? "Enter: send message" : "";
+      return type === "move" ? "Enter: move" : "";
     },
     transcript() {
       checkSaving();
@@ -407,9 +418,11 @@ export function createGameView(session: Session, now: () => number = Date.now): 
           !game.outcome &&
           ((thinking ?? (paused && !session.human ? null : game.turn)) === color ||
             (color === user && game.turn === user)),
-        ...(color !== user && {
-          model: { rejected: rejections[color], ...session.usage(color) },
-        }),
+        ...(color !== user &&
+          !engine(color) && {
+            model: { rejected: rejections[color], ...session.usage(color) },
+          }),
+        ...(engine(color) !== undefined && { engine: engine(color)! }),
       });
       const last = game.history.at(-1);
       return {

@@ -1,8 +1,37 @@
-import { ConfigError, type PlayerConfig, type ProviderConfig } from "./config/index.ts";
+import {
+  ConfigError,
+  type EngineConfig,
+  type PlayerConfig,
+  type ProviderConfig,
+} from "./config/index.ts";
 import type { PlayerEntry } from "./record/index.ts";
 
 /** A model of a saved game. */
 type SavedModel = Extract<PlayerEntry, { type: "llm" }>;
+
+/** An engine of a saved game. */
+type SavedEngine = Extract<PlayerEntry, { type: "uci" }>;
+
+/**
+ * How an engine of a saved game is set up to go on with it. Its limit and options come from the
+ * game. What program to run comes from the configuration of now, never from the file, so that an
+ * edited file cannot run anything else; so do the options that take text, which are not saved.
+ *
+ * @param load - Gives the engine of the configuration with that name.
+ * @throws {@link ConfigError} When the configuration no longer has that engine.
+ */
+export async function savedEngine(
+  entry: SavedEngine,
+  load: (name: string) => Promise<EngineConfig>,
+): Promise<EngineConfig> {
+  const engine = await load(entry.name);
+  const text = Object.entries(engine.options).filter(([, value]) => typeof value === "string");
+  return {
+    ...engine,
+    limit: entry.limit,
+    options: { ...Object.fromEntries(text), ...entry.options },
+  };
+}
 
 /** Whether a saved player is the offline stand-in of `--mock`, which needs no configuration. */
 export function isMock({ model, provider }: SavedModel): boolean {
