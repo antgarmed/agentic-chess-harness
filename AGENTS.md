@@ -49,6 +49,8 @@ Pragmatic SOLID. The core doesn't depend on the user interface or the model prov
   `core`, and `config`, `record` and `tui` only `core` and `llm`. `tests/core/boundaries.test.ts`
   checks this too, and a new folder needs its rule there.
 - chess.js types don't leave the core.
+- Outside the core, only `src/llm/demo.ts` imports chess.js: the offline stand-in of `--mock` needs a
+  legal move to play.
 - Don't add an interface or abstraction for a feature that doesn't exist yet.
 
 ## Tests
