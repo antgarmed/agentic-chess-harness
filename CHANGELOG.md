@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.6.0...v0.7.0) (2026-12-28)
+
+
+### Features
+
+* give models query tools about the position ([#106](https://github.com/antgarmed/agentic-chess-harness/issues/106)) ([d06fe1c](https://github.com/antgarmed/agentic-chess-harness/commit/d06fe1c7967e58c7dec2250eaa232b5bfa622cf2))
+* publish macOS binaries for Apple silicon and Intel ([#97](https://github.com/antgarmed/agentic-chess-harness/issues/97)) ([8cf1471](https://github.com/antgarmed/agentic-chess-harness/commit/8cf147167c4af0d998503c4c4d076befc1fb6f86))
+
 ## [0.6.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.5.0...v0.6.0) (2026-12-28)
 
 
