@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Instructions for coding agents working on Agentic Chess Harness. [README.md](README.md) describes
-the project. Its [Contributing](README.md#contributing) section holds the rules for language,
-documentation, commits and pull requests, and they apply to agents too. Read it first.
+the project. [CONTRIBUTING.md](CONTRIBUTING.md) holds the rules for language, documentation,
+commits and pull requests, and they apply to agents too. Read it first.
 
 ## Commands
 
