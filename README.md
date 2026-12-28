@@ -220,12 +220,12 @@ provider, `"game"` also asks OpenAI to use the reasoning of earlier turns.
 
 `goal`, in `[defaults]` or in a player, says what the model plays for. It adds to the system prompt:
 
-| `goal`     | What the model is told                                                                |
-| ---------- | ------------------------------------------------------------------------------------- |
-| `"play"`   | "Your goal is to play chess."                                                         |
-| `"win"`    | "Your goal is to win the game."                                                       |
-| `"tutor"`  | To teach: every turn, comment briefly on the last move against it and explain its own |
-| `"custom"` | The sentence you write in `custom_goal`                                               |
+| `goal`     | What the model is told                                                           |
+| ---------- | -------------------------------------------------------------------------------- |
+| `"play"`   | "Your goal is to play chess."                                                    |
+| `"win"`    | "Your goal is to win the game."                                                  |
+| `"tutor"`  | To teach: after each move, comment briefly on the move against it and on its own |
+| `"custom"` | The sentence you write in `custom_goal`                                          |
 
 ```toml
 [players.kamikaze]

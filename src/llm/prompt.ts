@@ -31,10 +31,10 @@ function goalSentence(audience: Audience, goal?: Goal, customGoal = ""): string 
     case "tutor":
       // Another model never gets the comments, so between two of them the lesson is for the people.
       return audience === "opponent"
-        ? "Your goal is to teach your opponent. Every turn, comment briefly on their last move " +
-            "and explain yours."
-        : "Your goal is to teach the people watching. Every turn, comment briefly on your " +
-            "opponent's last move and explain yours.";
+        ? "Your goal is to teach your opponent. Every turn, once your move is accepted, comment " +
+            "briefly on their last move and yours. Say nothing before that."
+        : "Your goal is to teach the people watching. Every turn, once your move is accepted, " +
+            "comment briefly on your opponent's last move and yours. Say nothing before that.";
     case "custom": {
       // Closed, so that it does not run into the next rule.
       const text = customGoal.trim();

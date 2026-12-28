@@ -330,7 +330,7 @@ describe("goal", () => {
     ["win", "Your goal is to win the game."],
     [
       "tutor",
-      "Your goal is to teach your opponent. Every turn, comment briefly on their last move and explain yours.",
+      "Your goal is to teach your opponent. Every turn, once your move is accepted, comment briefly on their last move and yours. Say nothing before that.",
     ],
   ] as const)("%s adds only its sentence to the system prompt", async (goal, sentence) => {
     const plain = await promptWith();
@@ -340,8 +340,8 @@ describe("goal", () => {
 
   test("tutor between two models teaches the people watching", async () => {
     expect(await promptWith("tutor", { audience: "spectators" })).toContain(
-      "Your goal is to teach the people watching. Every turn, comment briefly on your opponent's " +
-        "last move and explain yours.",
+      "Your goal is to teach the people watching. Every turn, once your move is accepted, " +
+        "comment briefly on your opponent's last move and yours. Say nothing before that.",
     );
   });
 
