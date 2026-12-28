@@ -42,7 +42,7 @@ jobs:
     if: needs.release-please.outputs.release_created == 'true'
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15, macos-15-intel]
+        os: [ubuntu-latest, windows-latest, macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
     # To upload to the draft release.
     permissions:
