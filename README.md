@@ -39,28 +39,140 @@ one message at a time, and after its turn if it is taking one. Commands:
 | `/quit`     | leave (Ctrl+C twice works too)              |
 
 Typing `/` lists the commands of the game: arrows choose one, Enter runs it and Esc closes the list.
-PageUp and PageDown scroll the transcript, which tells the game turn by turn with each `play_move`
-call. The borders and the figures beside the board need a terminal of 72x24 or more.
 
-Against a model, a terminal of 96x28 or more shows a big board with drawn pieces, the latest moves and
-the whole conversation with the model, and Ctrl+T changes between it and the transcript. PageUp and
-PageDown scroll the conversation.
-
-Two models are watched, from 80x24 on, in a match center with a card for each side, the board and
-what they say, and Ctrl+T changes to the transcript too. From 106x38 on its pieces are drawn. What
-they say scrolls with the mouse wheel or PgUp and PgDn. Beside the transcript, the pieces are drawn
-from 136 columns on, if the board and the figures under it fit in height.
-
-You can move as soon as the model has, while it is still writing about its move.
-
-You can also move with the mouse: click a piece, which turns its square light blue, and
-then its destination. Clicking another of your pieces picks that one, and clicking the same piece or
-a square it cannot reach drops it, at no cost. For a promotion, click the new piece among the four
-offered on the board.
-A piece can be picked while the model thinks, to be moved once it has.
+You can also move with the mouse: click a piece, which turns its square light blue, and then its
+destination. Clicking another of your pieces picks that one, and clicking the same piece or a square
+it cannot reach drops it, at no cost. For a promotion, click the new piece among the four offered on
+the board. You can pick a piece while the model thinks, to move it once it has, and you can move as
+soon as it has, while it is still writing about its move.
 
 When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
 the server reports them. The reasoning tokens are shown apart, as a part of the output ones.
+
+### The screen
+
+The transcript tells the game turn by turn, with each `play_move` call. What the screen adds depends
+on the size of the terminal:
+
+| Terminal       | Against a model                                | Watching two models                                 |
+| -------------- | ---------------------------------------------- | --------------------------------------------------- |
+| 72x24 or more  | borders, and figures beside the board          | borders, and figures beside the board               |
+| 80x24 or more  |                                                | a match center: a card per side, board and comments |
+| 96x28 or more  | a big board with the latest moves and the chat |                                                     |
+| 106x38 or more |                                                | the match center draws its pieces                   |
+
+Ctrl+T changes between the transcript and the big board or match center. Beside the transcript, the
+pieces are drawn from 136 columns on, if the terminal is tall enough. PageUp and PageDown scroll the
+transcript or the chat, and what two models say also scrolls with the mouse wheel.
+
+## Configuration
+
+Settings are read from `~/.ach/config.toml`. There are three provider types: `openai-compatible`,
+for any server with the OpenAI Chat Completions API and tool calling, `google`, for the Gemini API of
+Google AI Studio, and `openai`, for your [ChatGPT plan](#chatgpt-account). Unknown keys are errors (providers you don't use are not checked).
+
+```toml
+[defaults]
+provider = "local"
+model = "qwen3:8b"
+# How much the model reasons, such as "low" or "high". Each model takes its own levels; without it,
+# the server decides.
+# reasoning_effort = "high"
+# What the model is told it plays for, see `goal` below. Without it, it is told nothing.
+# goal = "win"
+
+[providers.local]
+type = "openai-compatible"
+base_url = "http://localhost:11434/v1"
+# Name of the environment variable that holds the key, if the server needs one.
+# api_key_env = "OPENAI_API_KEY"
+# Longest silence from the server: before an answer starts and while it arrives.
+# timeout_seconds = 120
+# How long the model's reasoning is sent back to it: "turn", "game" or "off", see below.
+# preserve_reasoning = "turn"
+
+# Google AI Studio. Set provider = "google" above to use it.
+# [providers.google]
+# type = "google"
+# api_key_env = "GEMINI_API_KEY"
+
+[game.rules]
+max_illegal_move_attempts_per_turn = 3
+# Only for games between two models.
+# max_moves = 150
+
+[game.feedback]
+# On a rejection, draw the board for the model and repeat its move, if one could be read.
+# detailed_rejections = true
+# On a rejection, list the legal moves to the model.
+# legal_moves_on_rejection = true
+```
+
+`[defaults]` and each [player](#players) also take `reasoning_effort`, `goal`, `preserve_reasoning`
+and `legal_moves_on_rejection`. In a `[defaults]` or player section, the last two win over the value
+of the provider or of `[game.feedback]`, so two players can differ only in them. Saved games record
+all of them.
+
+`preserve_reasoning` says how long the reasoning of the model is sent back to it. With `"turn"`, the
+default, it goes back while its turn lasts, rejected attempts included. With `"game"` it goes back
+for the whole game, which costs more on every request, and with `"off"` never. Some models need it
+to use tools. Use `"off"` if the server rejects `reasoning_content`. With the `openai` provider,
+`"game"` also asks OpenAI to use the reasoning of earlier turns. Saved games keep the reasoning in
+full with any value.
+
+`legal_moves_on_rejection`, on by default, adds every legal move of the position, in alphabetical
+order, to what a model is told when its move is rejected or missing. It does not rank or evaluate
+them: the model still chooses. The screen marks those rejections with `legal moves sent`. Turn it
+off to see how well a model knows the rules by itself.
+
+`goal` says what the model plays for. It adds to the system prompt:
+
+| `goal`     | What the model is told                                                           |
+| ---------- | -------------------------------------------------------------------------------- |
+| `"play"`   | "Your goal is to play chess."                                                    |
+| `"win"`    | "Your goal is to win the game."                                                  |
+| `"tutor"`  | To teach: after each move, comment briefly on the move against it and on its own |
+| `"custom"` | The sentence you write in `custom_goal`                                          |
+
+```toml
+[players.kamikaze]
+provider = "local"
+model = "qwen3:8b"
+goal = "custom"
+custom_goal = "Your goal is to attack the king, even if it costs you pieces."
+```
+
+A tutor teaches you, or the people watching between two models. It plays as well as it can, and
+nothing checks what it explains. The rules of the game stay the same with any goal, and without
+`goal` nothing is added.
+
+`reasoning_effort` is sent as it is to `openai-compatible` and `openai` providers, and as the
+thinking level to `google`, which takes `"minimal"`, `"low"`, `"medium"`, `"high"` or `"xhigh"`.
+Models accept only some levels and the server rejects the rest: Gemma 4 takes `"minimal"` and
+`"high"`, and Gemini 2.5 takes none.
+
+The API key never goes in the file: `api_key_env` names the environment variable that has it.
+`google` requires it and needs no `base_url`. For Gemma models, Google's SDK sends the system prompt
+at the start of the first user message.
+
+### Waiting and errors
+
+Answers are streamed. While the model has sent nothing, the status says
+`Waiting for the model…`; from its first reasoning, text or tool call it says `Black is thinking…` (between two models, both
+use the name of the player),
+both with the seconds since the request. While an answer arrives, a `/` next to them turns into
+`\` and back; a still one means that nothing is coming. A provider that hides the reasoning of its model keeps
+saying it is waiting while the model thinks. `timeout_seconds` limits silence, not the whole answer,
+so a slow model that keeps sending is not cut off.
+
+A request that fails for a passing reason is sent again by itself, waiting 2, 4, 8 and up to 60
+seconds. Rate limits, timeouts, network and server errors are retried for ten minutes, and unusable
+answers three times. Wrong credentials and refused requests are not retried. When the retries run
+out the game pauses, and `/retry` asks again.
+
+The model loses the game after `max_illegal_move_attempts_per_turn` rejected attempts in one turn.
+You have no limit. Technical errors (network, rate limits, credentials) never count: they pause
+the game.
 
 ## Players
 
@@ -76,6 +188,9 @@ model = "qwen3:8b"
 provider = "google"
 model = "gemma-4-31b-it"
 ```
+
+Here `local` and `google` are the providers of the configuration above, with `[providers.google]`
+uncommented.
 
 Then choose who takes each side with `--white` and `--black`. A side left out is yours, and `human`
 names you:
@@ -133,7 +248,7 @@ change accounts.
 ## Saved games
 
 Each game is saved in `~/.ach/games/`, one [JSON Lines](https://jsonlines.org) file per game,
-written as the game goes. The file starts with the first accepted move. It holds the settings (no
+written as the game goes. The file is created with the first accepted move or the first request to a model. It holds the settings (no
 credentials), every message sent to the model, its answers with the reasoning that the server
 returns, errors (for an unusable or cut off answer, only the error message), moves, rejected attempts
 with what was sent, and the result. Nothing is deleted automatically.
@@ -158,113 +273,6 @@ between two models, where the game comes back paused until `/resume`.
 
 While a game is open, a `.lock` file beside it keeps a second `ach` from resuming it.
 
-## Configuration
-
-Settings are read from `~/.ach/config.toml`. There are three provider types: `openai-compatible`,
-for any server with the OpenAI Chat Completions API and tool calling, `google`, for the Gemini API of
-Google AI Studio, and `openai`, for your [ChatGPT plan](#chatgpt-account). Unknown keys are errors (providers you don't use are not checked).
-
-```toml
-[defaults]
-provider = "local"
-model = "qwen3:8b"
-# How much the model reasons, such as "low" or "high". Each model takes its own levels; without it,
-# the server decides.
-# reasoning_effort = "high"
-# What the model is told it plays for: "play" or "win". Without it, it is told neither.
-# goal = "win"
-
-[providers.local]
-type = "openai-compatible"
-base_url = "http://localhost:11434/v1"
-# Name of the environment variable that holds the key, if the server needs one.
-# api_key_env = "OPENAI_API_KEY"
-# Longest silence from the server: before an answer starts and while it arrives.
-# timeout_seconds = 120
-# How long the model's reasoning is sent back to it: "turn" (until its turn ends), "game" (the
-# whole game, which costs more on every request) or "off". Some models need it to use tools.
-# Use "off" if the server rejects reasoning_content.
-# It can also be set in [defaults] or in one of the [players], which wins over this one.
-# preserve_reasoning = "turn"
-
-# Google AI Studio. Set provider = "google" above to use it.
-# [providers.google]
-# type = "google"
-# api_key_env = "GEMINI_API_KEY"
-
-[game.rules]
-max_illegal_move_attempts_per_turn = 3
-# Only for games between two models.
-# max_moves = 150
-
-[game.feedback]
-# On a rejection, draw the board for the model and repeat its move, if one could be read.
-# detailed_rejections = true
-# On a rejection, list the legal moves to the model.
-# legal_moves_on_rejection = true
-```
-
-`legal_moves_on_rejection`, on by default, adds every legal move of the position, in alphabetical
-order, to what a model is told when its move is rejected or missing. It does not rank or evaluate
-them: the model still chooses. The screen marks those rejections with `legal moves sent`. Turn it
-off to see how well a model knows the rules by itself. It can also go in `[defaults]` or in a player, where it wins over
-`[game.feedback]`, so two players can differ only in this. Saved games record it.
-
-With `preserve_reasoning = "turn"`, the default, the reasoning goes back to the model while its turn
-lasts, refused moves included, and is left out from the next turn on. Saved games keep it in full
-with any value, and record the value each side played with.
-
-`preserve_reasoning` can also go in `[defaults]` or in a player, next to `model`, where it wins over
-the provider's. Two players can then share a provider and differ only in this. With the `openai`
-provider, `"game"` also asks OpenAI to use the reasoning of earlier turns.
-
-`goal`, in `[defaults]` or in a player, says what the model plays for. It adds to the system prompt:
-
-| `goal`     | What the model is told                                                           |
-| ---------- | -------------------------------------------------------------------------------- |
-| `"play"`   | "Your goal is to play chess."                                                    |
-| `"win"`    | "Your goal is to win the game."                                                  |
-| `"tutor"`  | To teach: after each move, comment briefly on the move against it and on its own |
-| `"custom"` | The sentence you write in `custom_goal`                                          |
-
-```toml
-[players.kamikaze]
-provider = "local"
-model = "qwen3:8b"
-goal = "custom"
-custom_goal = "Your goal is to attack the king, even if it costs you pieces."
-```
-
-A tutor teaches you, or the people watching between two models. It plays as well as it can, and
-nothing checks what it explains. The rules of the game stay the same with any goal, and without
-`goal` nothing is added. Saved games record it, and the text of `custom_goal`.
-
-`reasoning_effort`, next to `model`, is sent as `reasoning_effort` to an `openai-compatible` server, and as the
-thinking level to `google`, which takes `"minimal"`, `"low"`, `"medium"`, `"high"` or `"xhigh"`.
-Models accept only some levels and the server rejects the rest: Gemma 4 takes `"minimal"` and
-`"high"`, and Gemini 2.5 takes none.
-
-The API key never goes in the file: `api_key_env` names the environment variable that has it.
-`google` requires it and needs no `base_url`. For Gemma models, Google's SDK sends the system prompt
-at the start of the first user message.
-
-Answers are streamed. While the model has sent nothing, the status says
-`Waiting for the model…`; from its first reasoning, text or tool call it says `Black is thinking…` (between two models, both
-use the name of the player),
-both with the seconds since the request. While an answer arrives, a `/` next to them turns into
-`\` and back; a still one means that nothing is coming. A provider that hides the reasoning of its model keeps
-saying it is waiting while the model thinks. `timeout_seconds` limits silence, not the whole answer,
-so a slow model that keeps sending is not cut off.
-
-A request that fails for a passing reason is sent again by itself, waiting 2, 4, 8 and up to 60
-seconds. Rate limits, timeouts, network and server errors are retried for ten minutes, and unusable
-answers three times. Wrong credentials and refused requests are not retried. When the retries run
-out the game pauses, and `/retry` asks again.
-
-The model loses the game after `max_illegal_move_attempts_per_turn` rejected attempts in one turn.
-You have no limit. Technical errors (network, rate limits, credentials) never count: they pause
-the game.
-
 ## Limitations
 
 - Sides and players are chosen at start; restart to change them.
@@ -273,55 +281,24 @@ the game.
 - The whole conversation is sent on every request, so local servers need a context large enough
   for a full game (Ollama's default may be too small).
 - Threefold repetition and the fifty-move rule end the game at once, without a claim.
-- `bun compile` (`--aot`) is experimental in Bun 1.5 and only builds for the platform it runs on.
 
 ## Development
 
 ```sh
+bun install         # first, also for the linter
 bun test            # tests
 bun fmt             # format every file (`bun fmt --check` only reports)
 bun lint            # lint, type-aware rules included (`bun lint --fix` fixes what it can)
 bun run typecheck   # strict type check with `bun check`
 ```
 
-## Releases
-
-[release-please](https://github.com/googleapis/release-please) keeps a pull request open with the
-next version and `CHANGELOG.md`, both taken from the commit titles on `main`. Merging it publishes
-the release, with the executables, their checksums and the sources of the LGPL code they contain.
-
-While the version is `0.x`, `feat` and breaking changes raise the minor version and `fix` the patch.
-Mark a breaking change with `!` in the pull request title (`feat!: ...`): squash commits have no
-body to say it in.
-
-To try the archive of your platform locally, run `bun run build` and then `bun run package`.
-
-## Security
-
-CI scans dependencies and files with [Trivy](https://trivy.dev) on every pull request, on `main` and
-once a week, and fails on high or critical findings. To run the same scan locally:
-
-```sh
-trivy fs --scanners vuln,secret --severity HIGH,CRITICAL --include-dev-deps --exit-code 1 .
-```
+`bun run build` uses `bun compile --aot`, which is experimental in Bun 1.5 and only builds for the
+platform it runs on.
 
 ## Contributing
 
-Code, documentation, commit messages, issues and pull requests are written in English. How to write
-and label an issue is in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-Everything exported, and its public methods and properties, has a [TSDoc](https://tsdoc.org) comment.
-`bun lint` fails when one is missing on a declaration or method. It can't check properties, so
-review those by hand.
-Write what the signature cannot say: the contract, the invariants, what throws, how cancellation
-behaves and why something is not done the obvious way. Don't repeat types or names, so no
-`{type}` annotations.
-
-Pull requests are squash merged, so the pull request title becomes the commit on `main`. The title
-must follow [Conventional Commits](https://www.conventionalcommits.org), and CI checks it. Keep each
-pull request small and about one thing.
-
-Don't include links to AI coding sessions in commits or pull requests. CI fails if it finds one.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rules for issues, code, commits and pull requests, and
+how releases are made. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
