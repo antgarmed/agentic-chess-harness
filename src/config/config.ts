@@ -36,10 +36,13 @@ export type ProviderConfig = {
     }
 );
 
-/** A player that `--white` or `--black` can name. */
+/** A model that plays one side: one of the `[players]`, or the one of `[defaults]`. */
 export interface PlayerConfig {
-  /** Its name in the file, which identifies it whatever model it uses. */
-  name: string;
+  /**
+   * Its name in the file, which identifies it whatever model it uses. Absent for the model of
+   * `[defaults]`.
+   */
+  name?: string;
   /** Where its model is. */
   provider: ProviderConfig;
   /** Model that plays. */
@@ -70,37 +73,13 @@ export const HUMAN_PLAYER = "human";
 /** Who was asked for each side, by name. A side left out is the user's. */
 export type Sides = Readonly<Partial<Record<Color, string>>>;
 
-/**
- * Settings of a game of the user against one model: a player, or else the model of `[defaults]`.
- * Holds no secrets, so it can be saved.
- */
-export interface Config extends Rules {
-  /** The player the user plays against. Absent for the model of `[defaults]`. */
-  name?: string;
-  /** The side of the user, when it is not White. */
-  userColor?: "black";
-  /** Where the model is. */
-  provider: ProviderConfig;
-  /** Model that plays. */
-  model: string;
-  /** How much that model is asked to reason. The server decides when absent. */
-  reasoningEffort?: string;
-  /** Whether a rejection lists the legal moves to that model. */
-  legalMovesOnRejection: boolean;
-  /** What that model is told it is playing for. */
-  goal?: Goal;
-  /** The sentence of the `custom` goal, and only of that one. */
-  customGoal?: string;
-  /** Only in a {@link MatchConfig}. */
-  match?: never;
-}
-
-/** Settings of a game between two `[players]`, which does not use `[defaults]`. */
-export interface MatchConfig extends Rules {
-  /** The players that were asked for. */
-  match: Record<Color, PlayerConfig>;
-  /** Only in a {@link Config}. */
-  provider?: never;
+/** Settings of a game. Holds no secrets, so it can be saved. */
+export interface GameConfig extends Rules {
+  /**
+   * The model of each side. A side without one is the user's, and at least one side has one. With
+   * two, the user watches.
+   */
+  players: Readonly<Partial<Record<Color, PlayerConfig>>>;
 }
 
 /** The levels Gemini knows. Each model takes only some of them. */
@@ -181,15 +160,10 @@ export function defaultConfigPath(): string {
  * @returns `undefined` when there is no file.
  * @throws {@link ConfigError} When the file cannot be read or is not valid.
  */
-export async function loadConfig(path?: string): Promise<Config | undefined>;
-export async function loadConfig(
-  path: string,
-  sides: Sides,
-): Promise<Config | MatchConfig | undefined>;
 export async function loadConfig(
   path = defaultConfigPath(),
   sides?: Sides,
-): Promise<Config | MatchConfig | undefined> {
+): Promise<GameConfig | undefined> {
   const file = Bun.file(path);
   let text: string;
   try {
@@ -217,9 +191,7 @@ export async function loadConfig(
  *
  * @throws {@link ConfigError} When the text is not valid.
  */
-export function parseConfig(text: string): Config;
-export function parseConfig(text: string, sides: Sides | undefined): Config | MatchConfig;
-export function parseConfig(text: string, sides: Sides = {}): Config | MatchConfig {
+export function parseConfig(text: string, sides: Sides = {}): GameConfig {
   let parsed: unknown;
   try {
     parsed = Bun.TOML.parse(text);
@@ -266,13 +238,8 @@ export function parseConfig(text: string, sides: Sides = {}): Config | MatchConf
     detailedRejections,
   };
 
-  const player = (key: string): PlayerConfig => {
-    const section = `[players.${key}]`;
-    if (!Object.hasOwn(named, key)) {
-      const known = Object.keys(named).join(", ") || "none";
-      throw new ConfigError(`No player is called "${key}". Players: ${known}`);
-    }
-    const entry = table(named[key], section, [
+  const modelOf = (value: unknown, section: string): PlayerConfig => {
+    const entry = table(value, section, [
       "provider",
       "model",
       "reasoning_effort",
@@ -289,7 +256,6 @@ export function parseConfig(text: string, sides: Sides = {}): Config | MatchConf
     const effort = readEffort(entry, section, connection);
     const goal = readGoal(entry, section);
     return {
-      name: key,
       provider: connection,
       model: requiredString(entry, "model", section),
       legalMovesOnRejection: readFlag(entry, section, "legal_moves_on_rejection") ?? listMoves,
@@ -298,49 +264,32 @@ export function parseConfig(text: string, sides: Sides = {}): Config | MatchConf
     };
   };
 
+  const player = (key: string): PlayerConfig => {
+    if (!Object.hasOwn(named, key)) {
+      const known = Object.keys(named).join(", ") || "none";
+      throw new ConfigError(`No player is called "${key}". Players: ${known}`);
+    }
+    return { name: key, ...modelOf(named[key], `[players.${key}]`) };
+  };
+
   const asked = (color: Color) => (sides[color] === HUMAN_PLAYER ? undefined : sides[color]);
   const white = asked("white");
   const black = asked("black");
   if (white !== undefined && black !== undefined) {
-    return { ...shared, match: { white: player(white), black: player(black) } };
+    return { ...shared, players: { white: player(white), black: player(black) } };
   }
-  // Naming yourself on a side gives the other one to the model.
-  const userColor =
-    white !== undefined || sides.black === HUMAN_PLAYER ? ({ userColor: "black" } as const) : {};
+  // The model takes the side it was named on, or else the one the user did not take. It is Black
+  // when nobody said.
+  const color: Color = white !== undefined || sides.black === HUMAN_PLAYER ? "white" : "black";
   const opponent = white ?? black;
-  if (opponent !== undefined) return { ...shared, ...player(opponent), ...userColor };
+  if (opponent !== undefined) return { ...shared, players: { [color]: player(opponent) } };
 
   if (root["defaults"] === undefined) {
     throw new ConfigError(
       "Missing table [defaults], the model you play against when no player is named",
     );
   }
-  const defaults = table(root["defaults"], "[defaults]", [
-    "provider",
-    "model",
-    "reasoning_effort",
-    "preserve_reasoning",
-    "legal_moves_on_rejection",
-    "goal",
-    "custom_goal",
-  ]);
-  const provider = withRetention(
-    defaults,
-    "[defaults]",
-    readProvider(providers(), requiredString(defaults, "provider", "[defaults]")),
-  );
-  const reasoningEffort = readEffort(defaults, "[defaults]", provider);
-  const goal = readGoal(defaults, "[defaults]");
-  return {
-    ...shared,
-    ...userColor,
-    provider,
-    model: requiredString(defaults, "model", "[defaults]"),
-    legalMovesOnRejection:
-      readFlag(defaults, "[defaults]", "legal_moves_on_rejection") ?? listMoves,
-    ...(reasoningEffort !== undefined && { reasoningEffort }),
-    ...goal,
-  };
+  return { ...shared, players: { [color]: modelOf(root["defaults"], "[defaults]") } };
 }
 
 /**
@@ -373,7 +322,7 @@ export async function loadProvider(path: string, name: string): Promise<Provider
  * @throws {@link ConfigError} When the named variable is not set.
  */
 export function readApiKey(
-  config: Pick<Config, "provider">,
+  config: Pick<PlayerConfig, "provider">,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string | undefined {
   const name = config.provider.apiKeyEnv;

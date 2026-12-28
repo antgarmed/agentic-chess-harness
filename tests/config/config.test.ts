@@ -6,10 +6,10 @@ import {
   ConfigError,
   EXAMPLE_CONFIG,
   loadConfig,
-  type Config,
-  type MatchConfig,
+  type PlayerConfig,
   parseConfig,
   readApiKey,
+  type Sides,
 } from "../../src/config/index.ts";
 
 const base = `
@@ -21,45 +21,59 @@ type = "openai-compatible"
 base_url = "http://localhost/v1"
 `;
 
-/** A file read for a game between its players `a` and `b`. */
-const between = (text: string) => parseConfig(text, { white: "a", black: "b" }) as MatchConfig;
+/** The model of the only side that has one. */
+function rival(text: string, sides?: Sides): PlayerConfig {
+  const { players } = parseConfig(text, sides);
+  const [only, ...others] = Object.values(players);
+  if (!only || others.length > 0) throw new Error("Expected one model");
+  return only;
+}
+
+/** The two models of a file read for a game between its players `a` and `b`. */
+function between(text: string) {
+  const { white, black } = parseConfig(text, { white: "a", black: "b" }).players;
+  if (!white || !black) throw new Error("Expected two models");
+  return { white, black };
+}
 
 describe("parse", () => {
   test("reads the example", () => {
     expect(parseConfig(EXAMPLE_CONFIG)).toEqual({
-      provider: {
-        name: "local",
-        type: "openai-compatible",
-        baseUrl: "http://localhost:11434/v1",
-        timeoutMs: 120_000,
-        preserveReasoning: "turn",
+      players: {
+        black: {
+          provider: {
+            name: "local",
+            type: "openai-compatible",
+            baseUrl: "http://localhost:11434/v1",
+            timeoutMs: 120_000,
+            preserveReasoning: "turn",
+          },
+          model: "qwen3:8b",
+          legalMovesOnRejection: true,
+        },
       },
-      model: "qwen3:8b",
       maxIllegalAttempts: 3,
       detailedRejections: true,
-      legalMovesOnRejection: true,
       maxMoves: 150,
     });
   });
 
   test("lets [defaults] set the retention over the provider", () => {
     const text = base.replace('model = "m"', 'model = "m"\npreserve_reasoning = "game"');
-    expect(parseConfig(`${text}preserve_reasoning = "off"`).provider.preserveReasoning).toBe(
-      "game",
-    );
+    expect(rival(`${text}preserve_reasoning = "off"`).provider.preserveReasoning).toBe("game");
   });
 
   test("reads the optional settings", () => {
     const config = parseConfig(
       `${base}api_key_env = "KEY"\ntimeout_seconds = 5\n[game.rules]\nmax_illegal_move_attempts_per_turn = 1`,
     );
-    expect(config.provider).toMatchObject({ apiKeyEnv: "KEY", timeoutMs: 5000 });
+    expect(config.players.black?.provider).toMatchObject({ apiKeyEnv: "KEY", timeoutMs: 5000 });
     expect(config.maxIllegalAttempts).toBe(1);
   });
 
   test("reads a Google provider, which needs no URL", () => {
     const google = base.replace(/type = .*\nbase_url = .*/, 'type = "google"\napi_key_env = "KEY"');
-    expect(parseConfig(`${google}preserve_reasoning = "off"`).provider).toEqual({
+    expect(rival(`${google}preserve_reasoning = "off"`).provider).toEqual({
       name: "p",
       type: "google",
       apiKeyEnv: "KEY",
@@ -71,7 +85,7 @@ describe("parse", () => {
 
   test("reads the effort next to the model", () => {
     const effort = (text: string, level: string) =>
-      parseConfig(text.replace('model = "m"', `model = "m"\nreasoning_effort = "${level}"`))
+      rival(text.replace('model = "m"', `model = "m"\nreasoning_effort = "${level}"`))
         .reasoningEffort;
     const google = base.replace(/type = .*\nbase_url = .*/, 'type = "google"\napi_key_env = "KEY"');
     expect(effort(base, "max")).toBe("max");
@@ -139,19 +153,19 @@ describe("load", () => {
     await Bun.write(path, "nope = 1");
     expect(await loadConfig(path).catch((error: Error) => error.message)).toContain(path);
     await Bun.write(path, base);
-    expect((await loadConfig(path))?.model).toBe("m");
+    expect((await loadConfig(path))?.players.black?.model).toBe("m");
     await rm(dir, { recursive: true });
   });
 });
 
 describe("API key", () => {
   test("comes from the named variable", () => {
-    const config = parseConfig(`${base}api_key_env = "KEY"`);
+    const config = rival(`${base}api_key_env = "KEY"`);
     expect(readApiKey(config, { KEY: "s" })).toBe("s");
     expect(readApiKey(config, { KEY: "s \r\n" })).toBe("s");
     expect(() => readApiKey(config, { KEY: "  " })).toThrow(ConfigError);
     expect(() => readApiKey(config, {})).toThrow(ConfigError);
-    expect(readApiKey(parseConfig(base), {})).toBeUndefined();
+    expect(readApiKey(rival(base), {})).toBeUndefined();
   });
 });
 
@@ -168,15 +182,14 @@ model = "big"
 `;
 
   test("reads the two that were asked for", () => {
-    const { match } = parseConfig(text, { white: "b", black: "a" });
-    expect(match?.white).toMatchObject({ name: "b", model: "big" });
-    expect(match?.black).toMatchObject({ name: "a", model: "small", reasoningEffort: "low" });
+    const { players } = parseConfig(text, { white: "b", black: "a" });
+    expect(players.white).toMatchObject({ name: "b", model: "big" });
+    expect(players.black).toMatchObject({ name: "a", model: "small", reasoningEffort: "low" });
   });
 
   test("needs no [defaults] when both sides are players", () => {
-    const config = between(text.replace(/\[defaults\][^[]*/, ""));
-    expect(config.match.white.model).toBe("small");
-    expect(config.provider).toBeUndefined();
+    const { white, black } = between(text.replace(/\[defaults\][^[]*/, ""));
+    expect([white.model, black.model]).toEqual(["small", "big"]);
   });
 
   test("still needs [defaults] to play against a model", () => {
@@ -189,7 +202,7 @@ model = "big"
     const own = text
       .replace("[providers.local]", '[providers.local]\npreserve_reasoning = "off"')
       .replace('model = "small"', 'model = "small"\npreserve_reasoning = "game"');
-    const { match } = between(own);
+    const match = between(own);
     expect(match.white.provider.preserveReasoning).toBe("game");
     expect(match.black.provider.preserveReasoning).toBe("off");
   });
@@ -203,14 +216,14 @@ model = "big"
 
   test("can each have a goal, or none", () => {
     const own = text.replace('model = "small"', 'model = "small"\ngoal = "win"');
-    const { match } = between(own);
+    const match = between(own);
     expect(match.white.goal).toBe("win");
     expect(match.black.goal).toBeUndefined();
   });
 
   test("reads the goal of [defaults]", () => {
     const own = EXAMPLE_CONFIG.replace('# goal = "win"', 'goal = "play"');
-    expect(parseConfig(own).goal).toBe("play");
+    expect(rival(own).goal).toBe("play");
   });
 
   test("can each have a goal of their own", () => {
@@ -218,14 +231,14 @@ model = "big"
       'model = "small"',
       'model = "small"\ngoal = "custom"\ncustom_goal = "Attack the king."',
     );
-    const { match } = between(own);
+    const match = between(own);
     expect(match.white).toMatchObject({ goal: "custom", customGoal: "Attack the king." });
     expect(match.black.customGoal).toBeUndefined();
   });
 
   test("reads the custom goal of [defaults]", () => {
     const own = EXAMPLE_CONFIG.replace('# goal = "win"', 'goal = "custom"\ncustom_goal = "Draw."');
-    expect(parseConfig(own)).toMatchObject({ goal: "custom", customGoal: "Draw." });
+    expect(rival(own)).toMatchObject({ goal: "custom", customGoal: "Draw." });
   });
 
   test.each([
@@ -255,7 +268,7 @@ describe("openai with a ChatGPT sign-in", () => {
     `[defaults]\nprovider = "openai"\nmodel = "gpt-6-luna"\n[providers.openai]\ntype = "openai"\n${extra}`;
 
   test("reads it", () => {
-    expect(parseConfig(toml('auth = "chatgpt"')).provider).toMatchObject({
+    expect(rival(toml('auth = "chatgpt"')).provider).toMatchObject({
       type: "openai",
       auth: "chatgpt",
     });
@@ -272,8 +285,8 @@ describe("openai with a ChatGPT sign-in", () => {
 
 test("lists legal moves as [game.feedback] says, unless the section of the model says otherwise", () => {
   const global = `${base}[game.feedback]\nlegal_moves_on_rejection = false\n`;
-  expect(parseConfig(base).legalMovesOnRejection).toBe(true);
-  expect(parseConfig(global).legalMovesOnRejection).toBe(false);
+  expect(rival(base).legalMovesOnRejection).toBe(true);
+  expect(rival(global).legalMovesOnRejection).toBe(false);
   const players = `[providers.local]
 type = "openai-compatible"
 base_url = "http://localhost:1/v1"
@@ -287,7 +300,7 @@ legal_moves_on_rejection = true
 [game.feedback]
 legal_moves_on_rejection = false
 `;
-  const { match } = between(players);
+  const match = between(players);
   expect(match.white.legalMovesOnRejection).toBe(false);
   expect(match.black.legalMovesOnRejection).toBe(true);
   expect(() => parseConfig(`${base}[game.feedback]\nlegal_moves_on_rejection = "yes"`)).toThrow(
@@ -311,22 +324,21 @@ model = "glm-model"
 `;
 
   test.each([
-    [{ black: "luna" }, "luna-model", undefined],
-    [{ white: "human", black: "luna" }, "luna-model", undefined],
-    [{ white: "luna" }, "luna-model", "black"],
-    [{ white: "luna", black: "human" }, "luna-model", "black"],
-    [{ black: "human" }, "default", "black"],
-    [{ white: "human" }, "default", undefined],
-  ] as const)("reads %j", (sides, model, userColor) => {
-    const config = parseConfig(text, sides);
-    expect(config).toMatchObject({ model });
-    expect((config as Config).userColor).toBe(userColor);
-    expect(config.match).toBeUndefined();
+    [{ black: "luna" }, "luna-model", "black"],
+    [{ white: "human", black: "luna" }, "luna-model", "black"],
+    [{ white: "luna" }, "luna-model", "white"],
+    [{ white: "luna", black: "human" }, "luna-model", "white"],
+    [{ black: "human" }, "default", "white"],
+    [{ white: "human" }, "default", "black"],
+  ] as const)("reads %j", (sides, model, color) => {
+    const { players } = parseConfig(text, sides);
+    expect(Object.keys(players)).toEqual([color]);
+    expect(players[color]?.model).toBe(model);
   });
 
   test("does not need [defaults] to play against a player", () => {
     const own = text.replace(/\[defaults\][^[]*/, "");
-    expect(parseConfig(own, { white: "luna" })).toMatchObject({ name: "luna", userColor: "black" });
+    expect(parseConfig(own, { white: "luna" }).players.white?.name).toBe("luna");
   });
 
   test("lists the players when there is none with that name", () => {
