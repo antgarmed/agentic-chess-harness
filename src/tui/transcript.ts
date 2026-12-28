@@ -35,8 +35,9 @@ export interface Transcript {
    * What a model said. Blank text is left out.
    *
    * @param reply Whether it answers the user, and so stands apart from any turn.
+   * @param closing Whether it belongs to the turn of its last move, though another has begun.
    */
-  comment(color: Color, text: string, reply?: boolean): void;
+  comment(color: Color, text: string, reply?: boolean, closing?: boolean): void;
   /** Something about the program rather than the game. */
   warn(message: string): void;
   /** Everything so far, oldest first, with a blank line between turns. */
@@ -53,6 +54,8 @@ export interface Transcript {
 export function createTranscript(name: (color: Color) => string): Transcript {
   const entries: (Turn | Line)[] = [];
   let current: Turn | undefined;
+  /** The turn of the last move of each side. */
+  const moved: Partial<Record<Color, Turn>> = {};
 
   /** The turn of `color` that is going on, or a new one. */
   function turnOf(color: Color): Turn {
@@ -80,6 +83,7 @@ export function createTranscript(name: (color: Color) => string): Transcript {
   return {
     move(color, { san }, ply, called) {
       const turn = turnOf(color);
+      moved[color] = turn;
       turn.move = `${Math.ceil(ply / 2)}${color === "white" ? "." : "..."} ${san}`;
       if (called) {
         turn.lines.push([
@@ -103,14 +107,14 @@ export function createTranscript(name: (color: Color) => string): Transcript {
       entries.push([{ text: `  ${text}` }]);
       current = undefined;
     },
-    comment(color, text, reply = false) {
+    comment(color, text, reply = false, closing = false) {
       // Some models pad what they say with line breaks. The game file keeps it as it was sent.
       const said = text.trim();
       if (!said) return;
       const lines = said.split("\n");
       // What comes before and after a reply is not part of it.
       if (reply) current = undefined;
-      const turn = turnOf(color);
+      const turn = (closing && !reply && moved[color]) || turnOf(color);
       if (reply) current = undefined;
       turn.lines.push(...lines.map((line) => [{ text: `  ${line}` }]));
       turn.said.push(...lines.map((line) => [{ text: line }]));

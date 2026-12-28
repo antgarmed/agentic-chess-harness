@@ -5,6 +5,7 @@ import type { Figures } from "../../src/tui/view.ts";
 
 const side = { name: "m", color: "black", active: false } as const;
 const figures: Figures = {
+  picked: {},
   move: 3,
   moves: [],
   chat: [],

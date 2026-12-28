@@ -117,6 +117,8 @@ function replay(lines: Line[]): Omit<SavedGame, "path" | "size" | "release"> {
   const pending: Partial<Record<Color, Pending>> = {};
   const usage: Partial<Record<Color, TokenUsage>> = {};
   const events: MatchEvent[] = [];
+  /** Whether each side has moved and not been told of another turn since. */
+  const closing: Record<Color, boolean> = { white: false, black: false };
 
   /** Notes what the next call of the last answer of `color` was told. */
   function told(color: Color, result: MoveResult): void {
@@ -139,7 +141,10 @@ function replay(lines: Line[]): Omit<SavedGame, "path" | "size" | "release"> {
         messages[color].push(message);
         const kind = kindOf(message);
         if (message.role === "user") chatting[color] = kind === "chat";
-        if (kind === "turn") announced[color] = game.snapshot().history.length;
+        if (kind === "turn") {
+          announced[color] = game.snapshot().history.length;
+          closing[color] = false;
+        }
       }
     } else if (line.type === "model_response") {
       const { color, text, toolCalls, providerData } = line;
@@ -168,6 +173,7 @@ function replay(lines: Line[]): Omit<SavedGame, "path" | "size" | "release"> {
         throw new ResumeError(`The move ${san} cannot be played where it is`);
       }
       events.push({ type: "move", color, move: { san, uci } });
+      closing[color] = true;
       told(color, { status: "accepted", san, uci });
     } else if (line.type === "move_rejected") {
       const { color, input, reason, attemptsLeft } = line;
@@ -184,7 +190,12 @@ function replay(lines: Line[]): Omit<SavedGame, "path" | "size" | "release"> {
     } else if (line.type === "comment") {
       const { color, text } = line;
       // The file does not say what it answers; that it answers is what sets it apart.
-      events.push({ type: "comment", color, text, ...(chatting[color] && { replyTo: "" }) });
+      events.push({
+        type: "comment",
+        color,
+        text,
+        ...(chatting[color] ? { replyTo: "" } : closing[color] && { closing: true }),
+      });
     } else if (line.type === "game_finished") {
       throw new ResumeError("The game is over");
     }
