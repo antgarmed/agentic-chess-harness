@@ -12,7 +12,8 @@ import { dirname, join } from "node:path";
 import { dependencies, version } from "../package.json";
 
 const windows = process.platform === "win32";
-const platform = `${windows ? "windows" : process.platform}-${process.arch}`;
+const system = windows ? "windows" : process.platform === "darwin" ? "macos" : process.platform;
+const platform = `${system}-${process.arch}`;
 const name = `ach-${version}-${platform}`;
 const release = join("dist", "release");
 const stage = join(release, name);

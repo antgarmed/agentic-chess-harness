@@ -75,11 +75,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
 
+  # Linux and Windows alone decide when a release is published. macOS runners can take hours to
+  # start, or never do, so their archives are added afterwards by release-macos.yml.
   publish:
     needs: [release-please, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # To start the macOS workflow.
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -90,3 +94,5 @@ jobs:
       - run: rm -f files/SHA256SUMS && cd files && sha256sum -- * > SHA256SUMS
       - run: gh release upload "$TAG" files/SHA256SUMS --clobber
       - run: gh release edit "$TAG" --draft=false
+      # A dispatch is one of the few events that GITHUB_TOKEN can start a workflow with.
+      - run: gh workflow run release-macos.yml -f tag="$TAG"
