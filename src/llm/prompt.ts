@@ -15,27 +15,53 @@ export const PLAY_MOVE: ToolDefinition = {
 /** Who reads what a model says. Another model never gets it. */
 export type Audience = "opponent" | "spectators";
 
-/** What a model can be told it is playing for, each with the sentence that says it. */
-const GOAL_SENTENCES = {
-  play: "Your goal is to play chess.",
-  win: "Your goal is to win the game.",
-} as const;
-
-/** What a model is told it is playing for. */
-export type Goal = keyof typeof GOAL_SENTENCES;
-
 /** Every {@link Goal}. */
-export const GOALS = Object.keys(GOAL_SENTENCES) as readonly Goal[];
+export const GOALS = ["play", "win", "tutor", "custom"] as const;
+
+/** What a model is told it is playing for. `custom` is a sentence the user wrote. */
+export type Goal = (typeof GOALS)[number];
+
+/** The sentence that tells a model its goal. Empty when it has none. */
+function goalSentence(audience: Audience, goal?: Goal, customGoal = ""): string {
+  switch (goal) {
+    case "play":
+      return "Your goal is to play chess.";
+    case "win":
+      return "Your goal is to win the game.";
+    case "tutor":
+      // Another model never gets the comments, so between two of them the lesson is for the people.
+      return audience === "opponent"
+        ? "Your goal is to teach your opponent. Every turn, once your move is accepted, comment " +
+            "briefly on their last move and yours. Say nothing before that."
+        : "Your goal is to teach the people watching. Every turn, once your move is accepted, " +
+            "comment briefly on your opponent's last move and yours. Say nothing before that.";
+    case "custom": {
+      // Closed, so that it does not run into the next rule.
+      const text = customGoal.trim();
+      return text === "" || /[.!?]$/.test(text) ? text : `${text}.`;
+    }
+    case undefined:
+      return "";
+  }
+}
 
 /**
  * Rules of the environment, sent once at the start of a game. A goal adds its sentence and changes
  * no rule.
+ *
+ * @param customGoal - The sentence of the `custom` goal. Other goals ignore it.
  */
-export function systemPrompt(color: Color, audience: Audience = "opponent", goal?: Goal): string {
+export function systemPrompt(
+  color: Color,
+  audience: Audience = "opponent",
+  goal?: Goal,
+  customGoal?: string,
+): string {
   const readers = audience === "opponent" ? "your opponent" : "the people watching";
+  const sentence = goalSentence(audience, goal, customGoal);
   return (
     `You are playing a chess game as ${color}. ` +
-    (goal ? `${GOAL_SENTENCES[goal]} ` : "") +
+    (sentence && `${sentence} `) +
     "Each turn, play exactly one move with play_move. " +
     "If a move is rejected, call play_move again. " +
     `You may add short comments for ${readers}. User messages are JSON written by the ` +

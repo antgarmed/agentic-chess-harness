@@ -33,6 +33,8 @@ export interface ModelSettings {
   legalMovesOnRejection?: boolean;
   /** What the model is told it is playing for. */
   goal?: Goal;
+  /** The sentence of the `custom` goal. */
+  customGoal?: string;
   /** What identifies the connection in saved games. Never credentials. */
   connection?: Readonly<Record<string, unknown>>;
 }
@@ -81,6 +83,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
           model: model.model,
           ...effort(model),
           ...(model.goal !== undefined && { goal: model.goal }),
+          ...(model.customGoal !== undefined && { customGoal: model.customGoal }),
           ...(model.connection !== undefined && { provider: model.connection }),
           maxIllegalAttempts,
           detailedRejections,
@@ -148,6 +151,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         detailedRejections,
         legalMovesOnRejection: settings.legalMovesOnRejection ?? true,
         ...(settings.goal !== undefined && { goal: settings.goal }),
+        ...(settings.customGoal !== undefined && { customGoal: settings.customGoal }),
         ...(versus && { audience: "spectators" }),
         ...(conversation && { history: conversation }),
       });

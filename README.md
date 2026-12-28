@@ -218,10 +218,26 @@ with any value, and record the value each side played with.
 the provider's. Two players can then share a provider and differ only in this. With the `openai`
 provider, `"game"` also asks OpenAI to use the reasoning of earlier turns.
 
-`goal`, in `[defaults]` or in a player, says what the model plays for. It adds one sentence to the
-system prompt: `"play"` adds "Your goal is to play chess." and `"win"` adds "Your goal is to win the
-game." The rules of the game stay the same, and without `goal` nothing is added. Saved games record
-it.
+`goal`, in `[defaults]` or in a player, says what the model plays for. It adds to the system prompt:
+
+| `goal`     | What the model is told                                                           |
+| ---------- | -------------------------------------------------------------------------------- |
+| `"play"`   | "Your goal is to play chess."                                                    |
+| `"win"`    | "Your goal is to win the game."                                                  |
+| `"tutor"`  | To teach: after each move, comment briefly on the move against it and on its own |
+| `"custom"` | The sentence you write in `custom_goal`                                          |
+
+```toml
+[players.kamikaze]
+provider = "local"
+model = "qwen3:8b"
+goal = "custom"
+custom_goal = "Your goal is to attack the king, even if it costs you pieces."
+```
+
+A tutor teaches you, or the people watching between two models. It plays as well as it can, and
+nothing checks what it explains. The rules of the game stay the same with any goal, and without
+`goal` nothing is added. Saved games record it, and the text of `custom_goal`.
 
 `reasoning_effort`, next to `model`, is sent as `reasoning_effort` to an `openai-compatible` server, and as the
 thinking level to `google`, which takes `"minimal"`, `"low"`, `"medium"`, `"high"` or `"xhigh"`.

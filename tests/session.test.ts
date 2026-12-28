@@ -90,7 +90,7 @@ test("tells each model its own goal", async () => {
   const session = createSessionFactory({
     models: {
       white: { provider: white, model: "a", goal: "win" },
-      black: { provider: black, model: "b", goal: "play" },
+      black: { provider: black, model: "b", goal: "custom", customGoal: "Lose." },
     },
     maxIllegalAttempts: 3,
     maxMoves: 1,
@@ -101,7 +101,7 @@ test("tells each model its own goal", async () => {
   const prompt = (provider: typeof white) =>
     (provider.requests[0]?.messages[0] as { content: string }).content;
   expect(prompt(white)).toContain("Your goal is to win the game.");
-  expect(prompt(black)).toContain("Your goal is to play chess.");
+  expect(prompt(black)).toContain("Lose.");
 });
 
 test("saves a message of the user and its answer in the game file", async () => {

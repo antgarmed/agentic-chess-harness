@@ -50,6 +50,8 @@ export interface PlayerConfig {
   legalMovesOnRejection: boolean;
   /** What that model is told it is playing for. */
   goal?: Goal;
+  /** The sentence of the `custom` goal, and only of that one. */
+  customGoal?: string;
 }
 
 /** Settings that hold for any game. */
@@ -87,6 +89,8 @@ export interface Config extends Rules {
   legalMovesOnRejection: boolean;
   /** What that model is told it is playing for. */
   goal?: Goal;
+  /** The sentence of the `custom` goal, and only of that one. */
+  customGoal?: string;
   /** Only in a {@link MatchConfig}. */
   match?: never;
 }
@@ -116,8 +120,10 @@ model = "qwen3:8b"
 # How much the model reasons, such as "low" or "high". Each model takes its own levels; without it,
 # the server decides.
 # reasoning_effort = "high"
-# What the model is told it plays for: "play" or "win". Without it, it is told neither.
+# What the model is told it plays for: "play", "win", "tutor" (it explains the moves) or "custom"
+# (your own sentence, in custom_goal). Without it, it is told none.
 # goal = "win"
+# custom_goal = "Your goal is to attack the king, even if it costs you pieces."
 
 [providers.local]
 type = "openai-compatible"
@@ -273,6 +279,7 @@ export function parseConfig(text: string, sides: Sides = {}): Config | MatchConf
       "preserve_reasoning",
       "legal_moves_on_rejection",
       "goal",
+      "custom_goal",
     ]);
     const connection = withRetention(
       entry,
@@ -287,7 +294,7 @@ export function parseConfig(text: string, sides: Sides = {}): Config | MatchConf
       model: requiredString(entry, "model", section),
       legalMovesOnRejection: readFlag(entry, section, "legal_moves_on_rejection") ?? listMoves,
       ...(effort !== undefined && { reasoningEffort: effort }),
-      ...(goal !== undefined && { goal }),
+      ...goal,
     };
   };
 
@@ -315,6 +322,7 @@ export function parseConfig(text: string, sides: Sides = {}): Config | MatchConf
     "preserve_reasoning",
     "legal_moves_on_rejection",
     "goal",
+    "custom_goal",
   ]);
   const provider = withRetention(
     defaults,
@@ -331,7 +339,7 @@ export function parseConfig(text: string, sides: Sides = {}): Config | MatchConf
     legalMovesOnRejection:
       readFlag(defaults, "[defaults]", "legal_moves_on_rejection") ?? listMoves,
     ...(reasoningEffort !== undefined && { reasoningEffort }),
-    ...(goal !== undefined && { goal }),
+    ...goal,
   };
 }
 
@@ -465,16 +473,22 @@ function withRetention(from: Table, section: string, provider: ProviderConfig): 
   return preserveReasoning === undefined ? provider : { ...provider, preserveReasoning };
 }
 
-/** Reads the `goal` of a section. */
-function readGoal(from: Table, section: string): Goal | undefined {
+/** Reads the `goal` of a section, with the `custom_goal` that goes with `"custom"`. */
+function readGoal(from: Table, section: string): Pick<PlayerConfig, "goal" | "customGoal"> {
   const value = from["goal"];
-  if (value === undefined) return undefined;
   const goal = GOALS.find((known) => known === value);
-  if (goal === undefined) {
-    const known = GOALS.map((name) => `"${name}"`).join(" or ");
-    throw new ConfigError(`${section} "goal" must be ${known}`);
+  if (value !== undefined && goal === undefined) {
+    const known = GOALS.map((name) => `"${name}"`);
+    const last = known.pop() ?? "";
+    throw new ConfigError(`${section} "goal" must be ${known.join(", ")} or ${last}`);
   }
-  return goal;
+  if (goal === "custom") {
+    return { goal, customGoal: requiredString(from, "custom_goal", section) };
+  }
+  if (from["custom_goal"] !== undefined) {
+    throw new ConfigError(`${section} "custom_goal" is only for goal = "custom"`);
+  }
+  return goal === undefined ? {} : { goal };
 }
 
 /** Reads the `reasoning_effort` of a section, for a model of `provider`. */

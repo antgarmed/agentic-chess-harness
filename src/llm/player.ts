@@ -33,6 +33,8 @@ export interface LlmPlayerOptions {
   legalMovesOnRejection?: boolean;
   /** What the model is told it is playing for. It is told nothing when absent. */
   goal?: Goal;
+  /** The sentence of the `custom` goal. */
+  customGoal?: string;
   /** Who the model is told that reads its comments. Its opponent by default. */
   audience?: Audience;
   /** The conversation of a game that is resumed, with a result for each tool call. */
@@ -57,7 +59,7 @@ const MAX_REPLY_REQUESTS = 3;
  */
 export function createLlmPlayer(options: LlmPlayerOptions): Player {
   const { provider, model, reasoningEffort, detailedRejections = true, audience, goal } = options;
-  const { legalMovesOnRejection = true, history } = options;
+  const { legalMovesOnRejection = true, history, customGoal } = options;
   const messages: Message[] = [...(history?.messages ?? [])];
   /** History length of the last announced turn, so that a retry does not announce it again. */
   let announced = history?.announced;
@@ -89,7 +91,7 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
 
   function open(color: Color): void {
     if (messages.length === 0) {
-      messages.push({ role: "system", content: systemPrompt(color, audience, goal) });
+      messages.push({ role: "system", content: systemPrompt(color, audience, goal, customGoal) });
     }
   }
 

@@ -37,6 +37,7 @@ export async function savedPlayer(
     model: entry.model,
     ...(entry.reasoningEffort !== undefined && { reasoningEffort: entry.reasoningEffort }),
     ...(entry.goal !== undefined && { goal: entry.goal }),
+    ...(entry.customGoal !== undefined && { customGoal: entry.customGoal }),
     legalMovesOnRejection: entry.legalMovesOnRejection ?? false,
   };
 }

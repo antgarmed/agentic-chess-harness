@@ -23,6 +23,8 @@ export type PlayerEntry =
       model: string;
       reasoningEffort?: string;
       goal?: Goal;
+      /** The sentence of the `custom` goal. */
+      customGoal?: string;
       /** What identifies the connection. Never credentials. */
       provider?: Readonly<Record<string, unknown>>;
       maxIllegalAttempts: number;
