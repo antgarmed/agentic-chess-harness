@@ -4,19 +4,16 @@
  */
 import { createOpenAI } from "@ai-sdk/openai";
 import { ProviderError, type ModelProvider } from "./provider.ts";
-import {
-  asRecord,
-  createSdkProvider,
-  type ConnectionOptions,
-  type Fetch,
-  type Inspector,
-} from "./sdk.ts";
+import { asRecord } from "./json.ts";
+import { createSdkProvider, type ConnectionOptions } from "./sdk.ts";
+import { cutOff, type Fetch, type Inspector, serverFailure } from "./transport.ts";
 
 /** How to reach OpenAI with a ChatGPT sign-in. */
 export interface ChatGptProviderOptions extends ConnectionOptions {
   /**
-   * The token of the signed-in account, asked for on every request because it expires. What it
-   * throws pauses the game, unless it has `transient: true`, which is retried.
+   * The token of the signed-in account, asked for on every request because it expires. A
+   * {@link ProviderError} it throws counts as any other of the provider. Anything else is a failure
+   * of the sign-in, which pauses the game.
    */
   accessToken(): Promise<string>;
 }
@@ -37,9 +34,8 @@ export function createChatGptProvider(options: ChatGptProviderOptions): ModelPro
     try {
       token = await options.accessToken();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const transient = (error as { transient?: boolean }).transient === true;
-      throw new ProviderError(transient ? "network" : "auth", message);
+      if (error instanceof ProviderError) throw error;
+      throw new ProviderError("auth", error instanceof Error ? error.message : String(error));
     }
     const headers = new Headers(init.headers);
     headers.set("authorization", `Bearer ${token}`);
@@ -49,7 +45,7 @@ export function createChatGptProvider(options: ChatGptProviderOptions): ModelPro
   return createSdkProvider({
     ...options,
     fetch: authorized,
-    secret: () => token,
+    secrets: () => (token === undefined ? [] : [token]),
     model: (id, fetch) =>
       createOpenAI({
         // Replaced on the way out. Without it the SDK looks for `OPENAI_API_KEY`.
@@ -114,13 +110,7 @@ function inspector(): Inspector {
         // An `error` event has its fields at the top or in an object, depending on the server.
         const error = asRecord(response?.["error"] ?? data["error"]) ?? data;
         const detail = error["message"];
-        return (
-          codeError(error["code"]) ??
-          new ProviderError(
-            "bad_response",
-            `The server failed: ${typeof detail === "string" ? detail : "no details"}`,
-          )
-        );
+        return codeError(error["code"]) ?? serverFailure(detail);
       }
       if (type === "response.incomplete") {
         const reason = asRecord(response?.["incomplete_details"])?.["reason"];
@@ -135,9 +125,6 @@ function inspector(): Inspector {
       if (type === "response.completed" || type === "response.incomplete") finished = true;
       return undefined;
     },
-    end: () =>
-      finished
-        ? undefined
-        : new ProviderError("network", "The answer was cut off before it was complete"),
+    end: () => (finished ? undefined : cutOff()),
   };
 }

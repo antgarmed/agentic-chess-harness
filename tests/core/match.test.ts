@@ -382,3 +382,53 @@ test("gives no turn while paused", async () => {
   expect(match.snapshot().thinking).toBe("black");
   match.dispose();
 });
+
+describe("a player that moves as soon as its opponent has", () => {
+  function open() {
+    const white = manualPlayer();
+    const black = createHumanPlayer();
+    const match = createMatch(createGame(), { white: white.player, black });
+    const events: MatchEvent[] = [];
+    match.subscribe((event) => events.push(event));
+    match.start();
+    return { match, white, black, events };
+  }
+
+  test("moves while the opponent closes its turn, which keeps its next one waiting", async () => {
+    const { match, white, black, events } = open();
+    white.last().turn.play("e4");
+    expect(match.snapshot()).toMatchObject({ thinking: "white", game: { turn: "black" } });
+
+    expect(black.submit("e5")?.status).toBe("accepted");
+    await flush();
+    expect(white.turns).toHaveLength(1);
+    white.last().turn.comment("Your move.");
+    expect(comments(events)).toEqual([
+      { type: "comment", color: "white", text: "Your move.", closing: true },
+    ]);
+
+    white.last().end();
+    await flush();
+    expect(white.turns).toHaveLength(2);
+  });
+
+  test("keeps its turn when the opponent fails to close its own", async () => {
+    const { match, white, black, events } = open();
+    white.last().turn.play("e4");
+    white.last().fail(new Error("network"));
+    await flush();
+    expect(events.some((event) => event.type === "late_error")).toBe(true);
+    expect(match.snapshot().thinking).toBe("black");
+    expect(black.submit("e5")?.status).toBe("accepted");
+    await flush();
+    expect(white.turns).toHaveLength(2);
+  });
+
+  test("cancels both turns on a resignation", () => {
+    const { match, white, black } = open();
+    white.last().turn.play("e4");
+    match.resign("black");
+    expect(white.last().signal.aborted).toBe(true);
+    expect(black.submit("e5")).toBeUndefined();
+  });
+});

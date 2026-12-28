@@ -1,5 +1,6 @@
-import { type Color, type MatchEvent, opponentOf } from "../core/index.ts";
+import { type Color, legalUciMoves, type MatchEvent, opponentOf } from "../core/index.ts";
 import type { PendingRetry, TokenUsage } from "../llm/index.ts";
+import type { Picked } from "./board.ts";
 import {
   findCommand,
   helpText,
@@ -37,6 +38,8 @@ export interface Remark {
 
 /** The figures of a game, for the panel beside the board. */
 export interface Figures {
+  /** What the user has picked with the mouse. */
+  picked: Picked;
   /** The side of the user, who sees the board from it. Absent when two models play. */
   user?: Color;
   /** Number of the move being played. */
@@ -76,6 +79,12 @@ export interface GameView {
   copied(message: string): void;
   /** Acts on a line the user sent: a command, a move or a message to the model. */
   submit(text: string, actions: Omit<CommandContext, "session" | "explain">): void;
+  /**
+   * Takes in a click on a square of the board: it picks a piece of the user, moves the picked one or
+   * chooses what a pawn becomes. Without a square, the click was elsewhere on the board. Nothing
+   * happens out of the user's turn, and no click counts as an illegal attempt.
+   */
+  click(square: string | undefined): void;
   /** What Enter will do with `typed`, to say it before. Empty when there is no doubt. */
   hint(typed: string): string;
   /** The lines of the game so far, oldest first. */
@@ -122,6 +131,74 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   /** The failed request that is waiting to be sent again. */
   let retry: PendingRetry | undefined;
   const help = helpText(session);
+  /** The square of the piece picked with the mouse. */
+  let selected: string | undefined;
+  /** Where the picked pawn goes, while the user chooses what it becomes. */
+  let promoting: string | undefined;
+
+  function unpick(): void {
+    selected = undefined;
+    promoting = undefined;
+  }
+
+  /** The pieces offered, on the square of the promotion and the three next to it on its file. */
+  function choices(to: string) {
+    const step = to[1] === "8" ? -1 : 1;
+    return ["q", "n", "r", "b"].map((letter, index) => ({
+      square: `${to[0]}${Number(to[1]) + step * index}`,
+      letter,
+      piece: user === "white" ? letter.toUpperCase() : letter,
+    }));
+  }
+
+  /** The legal moves of the picked piece to `to`: four for a promotion. */
+  function movesTo(to: string): string[] {
+    const { fen } = session.match.snapshot().game;
+    return legalUciMoves(fen).filter((move) => move.startsWith(`${selected}${to}`));
+  }
+
+  /** Whether the piece on `square` belongs to the user. */
+  function owns(square: string): boolean {
+    const [placement = ""] = session.match.snapshot().game.fen.split(" ");
+    const rank = placement.split("/")[8 - Number(square[1])] ?? "";
+    const squares = rank.replace(/\d/g, (empty) => " ".repeat(Number(empty)));
+    const piece = squares["abcdefgh".indexOf(square[0] ?? "")] ?? " ";
+    return piece !== " " && (piece === piece.toUpperCase()) === (user === "white");
+  }
+
+  function play(move: string): void {
+    const result = session.human?.submit(move);
+    // The piece stays picked, to be moved once the turn is given.
+    if (!result) notice = "It is not your turn yet.";
+    else unpick();
+  }
+
+  function click(square: string | undefined): void {
+    const { game } = session.match.snapshot();
+    if (game.outcome || !user) return;
+    notice = undefined;
+    copy = undefined;
+    if (promoting !== undefined) {
+      const choice = choices(promoting).find((offered) => offered.square === square);
+      if (choice) play(`${selected}${promoting}${choice.letter}`);
+      else unpick();
+      return;
+    }
+    if (square === undefined || square === selected) return unpick();
+    if (owns(square)) {
+      selected = square;
+      return;
+    }
+    if (selected === undefined) return;
+    if (game.turn !== user) {
+      notice = "It is not your turn yet.";
+      return;
+    }
+    const moves = movesTo(square);
+    if (moves.length > 1) promoting = square;
+    else if (moves[0]) play(moves[0]);
+    else unpick();
+  }
 
   /** The result and, for each model, what it cost. */
   function summary(): string {
@@ -148,6 +225,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     if (game.outcome) return summary();
     // One line: a server can answer with a whole HTML page.
     if (error) return `Type /retry to ask again, or /new.\n${error.message.replace(/\s+/g, " ")}`;
+    if (promoting) return "Click the new piece, or elsewhere to cancel.";
     if (notice) return notice;
     if (paused && !thinking) return "Paused. Type /resume to go on.";
     // The side of a model that is at work, never the user's.
@@ -166,7 +244,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       // Two models are told apart by their names, as on the rest of the screen.
       const side = session.human ? SIDE[model] : name(model);
       if (game.turn !== model && session.human)
-        return `${side} is finishing its turn, wait to move…`;
+        return `Your move (${user}). ${side} is finishing its turn…`;
       // Attempts are counted per turn, so both figures belong to this one.
       const tries = game.illegalAttempts;
       const attempt =
@@ -215,6 +293,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       const at = ply ?? session.match.snapshot().game.history.length;
       const called = event.color !== user;
       transcript.move(event.color, event.move, at, called);
+      // The model's move leaves the user's piece picked, unless it takes it.
+      if (event.color === user || (selected !== undefined && !owns(selected))) unpick();
+      else promoting = undefined;
       // What was said about the previous position no longer applies.
       notice = undefined;
       copy = undefined;
@@ -223,7 +304,8 @@ export function createGameView(session: Session, now: () => number = Date.now): 
     } else if (event.type === "reply_error") {
       warn(`No reply: ${event.error.message}`);
     } else if (event.type === "comment") {
-      transcript.comment(event.color, event.text, event.replyTo !== undefined);
+      const reply = event.replyTo !== undefined;
+      transcript.comment(event.color, event.text, reply, event.closing);
       const text = event.text.trim();
       if (text) remark(event.color, `“${text}”`);
     } else if (event.type === "rejected" && event.color !== user) {
@@ -249,6 +331,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   function submit(text: string, actions: Omit<CommandContext, "session" | "explain">): void {
     notice = undefined;
     copy = undefined;
+    unpick();
     const { human } = session;
     const typed = readTyped(text);
     if (human && typed.type === "message") {
@@ -290,6 +373,7 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       copy = message;
     },
     submit,
+    click,
     hint(typed) {
       const text = typed.trim();
       if (!session.human || !text) return "";
@@ -309,7 +393,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
         color,
         // A paused game between models asks nobody, though it is the turn of one of them.
         active:
-          !game.outcome && (thinking ?? (paused && !session.human ? null : game.turn)) === color,
+          !game.outcome &&
+          ((thinking ?? (paused && !session.human ? null : game.turn)) === color ||
+            (color === user && game.turn === user)),
         ...(color !== user && {
           model: { rejected: rejections[color], ...session.usage(color) },
         }),
@@ -317,6 +403,10 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       const last = game.history.at(-1);
       return {
         ...(user && { user }),
+        picked: {
+          ...(selected !== undefined && { selected }),
+          ...(promoting !== undefined && { choices: choices(promoting) }),
+        },
         move: Math.floor(game.history.length / 2) + 1,
         moves: game.history.map(({ san }) => san),
         remarks,

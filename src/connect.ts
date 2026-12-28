@@ -1,9 +1,11 @@
+import { AuthError } from "./auth/index.ts";
 import type { ProviderConfig } from "./config/index.ts";
 import {
   createChatGptProvider,
   createGoogleProvider,
   createOpenAiCompatibleProvider,
   type ModelProvider,
+  ProviderError,
 } from "./llm/index.ts";
 
 /**
@@ -21,7 +23,11 @@ export function createConfiguredProvider(
   const { timeoutMs, preserveReasoning } = config;
   if (config.type === "openai") {
     if (!accessToken) throw new Error("An OpenAI provider needs the ChatGPT sign-in");
-    return createChatGptProvider({ accessToken, timeoutMs, preserveReasoning });
+    return createChatGptProvider({
+      accessToken: asProvider(accessToken),
+      timeoutMs,
+      preserveReasoning,
+    });
   }
   if (config.type === "google") {
     // The configuration requires `api_key_env`, so only a caller's mistake gets here without one.
@@ -39,4 +45,16 @@ export function createConfiguredProvider(
     preserveReasoning,
     ...(apiKey !== undefined && { apiKey }),
   });
+}
+
+/** Says what a failure of the sign-in means for a request, so that a passing one is retried. */
+function asProvider(accessToken: () => Promise<string>): () => Promise<string> {
+  return async () => {
+    try {
+      return await accessToken();
+    } catch (error) {
+      if (!(error instanceof AuthError)) throw error;
+      throw new ProviderError(error.transient ? "network" : "auth", error.message);
+    }
+  };
 }

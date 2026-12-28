@@ -6,7 +6,10 @@ import type { Color, GameSnapshot, MoveResult, PlayedMove, Rejected } from "./ty
 export interface MatchSnapshot {
   /** State of the referee. */
   readonly game: GameSnapshot;
-  /** The side whose player is still working. After a move it can differ from `game.turn`. */
+  /**
+   * The side whose player is still working. After a move it can differ from `game.turn`, also while
+   * an immediate player already has its turn.
+   */
   readonly thinking?: Color;
   /** The last thing that player reported in this turn, if it did. */
   readonly activity?: Activity;
@@ -42,7 +45,8 @@ export type MatchEvent =
   /** A message got no answer. The game goes on. */
   | { type: "reply_error"; color: Color; error: Error }
   /** A player said something to the user. `replyTo` is the message it answers, if it answers one. */
-  | { type: "comment"; color: Color; text: string; replyTo?: string }
+  /** `closing` when it belongs to a turn whose opponent already has the next one. */
+  | { type: "comment"; color: Color; text: string; replyTo?: string; closing?: true }
   /** A player failed after its move. The move stands and the match goes on. */
   | { type: "late_error"; color: Color; error: Error };
 
@@ -104,6 +108,8 @@ export function createMatch(
       }));
   const listeners = new Set<(event: MatchEvent) => void>();
   let running: RunningTurn | undefined;
+  /** A turn that has moved and is still going, while an immediate player has the next one. */
+  let trailing: RunningTurn | undefined;
   let error: Error | undefined;
   let started = false;
   let disposed = false;
@@ -141,6 +147,7 @@ export function createMatch(
         emit({ type: "rejected", color, rejection: result, ...(input !== undefined && { input }) });
       }
       emit({ type: "update" });
+      if (result.status === "accepted") handOver(current);
       return result;
     }
 
@@ -166,11 +173,22 @@ export function createMatch(
           emit({ type: "activity", color, activity });
         },
         comment(text) {
-          if (!current.expired) emit({ type: "comment", color, text });
+          if (current.expired) return;
+          emit({ type: "comment", color, text, ...(current === trailing && { closing: true }) });
         },
       },
     };
     return current;
+  }
+
+  /** Gives an immediate player its turn without waiting for the end of the one that moved. */
+  function handOver(turn: RunningTurn): void {
+    const { status, turn: next } = game.snapshot();
+    // A listener may have paused, resigned or disposed the match during the move.
+    if (running !== turn || trailing || disposed || paused || status === "finished") return;
+    if (!players[next].immediate) return;
+    trailing = turn;
+    runTurn();
   }
 
   function runTurn(): void {
@@ -196,7 +214,9 @@ export function createMatch(
     // Late answers of cancelled turns are ignored.
     if (turn.expired) return;
     turn.expired = true;
-    running = undefined;
+    const trailed = turn === trailing;
+    if (trailed) trailing = undefined;
+    else running = undefined;
     if (failure && turn.handle.moved) {
       emit({ type: "late_error", color: turn.color, error: failure });
       // A listener may have resigned or disposed the match, or it may be over.
@@ -206,8 +226,9 @@ export function createMatch(
     if (game.snapshot().status === "finished") {
       emit({ type: "update" });
     } else if (turn.handle.moved) {
-      // The move stands even if the player failed afterwards.
-      if (paused) emit({ type: "update" });
+      // The move stands even if the player failed afterwards. The next turn may be running, or be
+      // of a player that is still closing the one before.
+      if (paused || running || trailing?.color === game.snapshot().turn) emit({ type: "update" });
       else runTurn();
     } else {
       error = failure ?? new Error("The player ended its turn without moving");
@@ -215,12 +236,15 @@ export function createMatch(
     }
   }
 
-  function cancelTurn(): void {
-    const turn = running;
-    if (!turn) return;
-    turn.expired = true;
+  function cancelTurns(): void {
+    const turns = [trailing, running];
+    trailing = undefined;
     running = undefined;
-    turn.controller.abort();
+    for (const turn of turns) {
+      if (!turn) continue;
+      turn.expired = true;
+      turn.controller.abort();
+    }
   }
 
   return {
@@ -244,7 +268,9 @@ export function createMatch(
       if (disposed || !paused) return;
       paused = false;
       // After an error, the turn is given again by `retry`.
-      if (started && !running && !error && game.snapshot().status !== "finished") runTurn();
+      const { status, turn } = game.snapshot();
+      const free = !running && trailing?.color !== turn;
+      if (started && free && !error && status !== "finished") runTurn();
       else emit({ type: "update" });
     },
 
@@ -252,7 +278,7 @@ export function createMatch(
       if (disposed || game.snapshot().status === "finished") return;
       game.resign(color);
       error = undefined;
-      cancelTurn();
+      cancelTurns();
       emit({ type: "update" });
     },
 
@@ -260,7 +286,7 @@ export function createMatch(
       if (disposed) return;
       disposed = true;
       listeners.clear();
-      cancelTurn();
+      cancelTurns();
       conversation.abort();
     },
 
@@ -292,12 +318,13 @@ export function createMatch(
 
     snapshot() {
       const snapshot = game.snapshot();
+      const working = trailing ?? running;
       return {
         game: snapshot,
-        ...(running &&
+        ...(working &&
           snapshot.status !== "finished" && {
-            thinking: running.color,
-            ...(running.activity && { activity: running.activity }),
+            thinking: working.color,
+            ...(working.activity && { activity: working.activity }),
           }),
         ...(unanswered.black > 0 && { replying: "black" as const }),
         ...(unanswered.white > 0 && { replying: "white" as const }),

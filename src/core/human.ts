@@ -12,6 +12,8 @@ export function createHumanPlayer(): HumanPlayer {
   let pending: { turn: Turn; finish: () => void } | undefined;
 
   return {
+    immediate: true,
+
     takeTurn(turn, signal) {
       return new Promise((resolve, reject) => {
         const abort = () => {

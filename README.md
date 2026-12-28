@@ -51,6 +51,14 @@ what they say, and Ctrl+T changes to the transcript too. From 106x38 on its piec
 they say scrolls with the mouse wheel or PgUp and PgDn. Beside the transcript, the pieces are drawn
 from 136 columns on, if the board and the figures under it fit in height.
 
+You can move as soon as the model has, while it is still writing about its move.
+
+You can also move with the mouse: click a piece, which turns its square light blue, and
+then its destination. Clicking another of your pieces picks that one, and clicking the same piece or
+a square it cannot reach drops it, at no cost. For a promotion, click the new piece among the four
+offered on the board.
+A piece can be picked while the model thinks, to be moved once it has.
+
 When a game ends, the screen shows the rejected attempts of the model and the tokens it used, if
 the server reports them. The reasoning tokens are shown apart, as a part of the output ones.
 
