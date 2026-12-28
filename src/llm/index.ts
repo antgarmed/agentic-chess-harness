@@ -8,4 +8,5 @@ export { chatToolResult, type Goal, GOALS, toolResult } from "./prompt.ts";
 export * from "./provider.ts";
 export * from "./retry.ts";
 export * from "./usage.ts";
-export type { ConnectionOptions, Fetch } from "./sdk.ts";
+export type { ConnectionOptions } from "./sdk.ts";
+export type { Fetch } from "./transport.ts";

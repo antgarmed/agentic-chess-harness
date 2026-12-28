@@ -191,8 +191,7 @@ describe("ChatGPT provider", () => {
 
   test("tells a missing sign-in from a passing failure", async () => {
     const gone = () => Promise.reject(new Error("Not signed in"));
-    const offline = () =>
-      Promise.reject(Object.assign(new Error("Cannot reach"), { transient: true }));
+    const offline = () => Promise.reject(new ProviderError("network", "Cannot reach"));
 
     expect((await failure(provider(answer, gone).complete())).code).toBe("auth");
     expect((await failure(provider(answer, offline).complete())).code).toBe("network");

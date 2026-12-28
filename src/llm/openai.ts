@@ -1,6 +1,8 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { ProviderError, type ModelProvider } from "./provider.ts";
-import { asRecord, createSdkProvider, type ConnectionOptions, type Inspector } from "./sdk.ts";
+import type { ModelProvider } from "./provider.ts";
+import { asRecord } from "./json.ts";
+import { createSdkProvider, type ConnectionOptions } from "./sdk.ts";
+import { cutOff, type Inspector, serverFailure } from "./transport.ts";
 
 /** Where and how to reach a Chat Completions endpoint. */
 export interface OpenAiCompatibleOptions extends ConnectionOptions {
@@ -14,6 +16,7 @@ export interface OpenAiCompatibleOptions extends ConnectionOptions {
 export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions): ModelProvider {
   return createSdkProvider({
     ...options,
+    secrets: () => (options.apiKey ? [options.apiKey] : []),
     model: (id, fetch) =>
       createOpenAICompatible({
         name: "openai-compatible",
@@ -44,10 +47,7 @@ function inspector(): Inspector {
       const failure = data["error"] ?? choice?.["error"];
       if (failure || choice?.["finish_reason"] === "error") {
         const detail = asRecord(failure)?.["message"];
-        return new ProviderError(
-          "bad_response",
-          `The server failed: ${typeof detail === "string" ? detail : "no details"}`,
-        );
+        return serverFailure(detail);
       }
       // Some servers send an empty reason until the last chunk, which the SDK would take as one.
       if (choice?.["finish_reason"] === "") delete choice["finish_reason"];
@@ -55,10 +55,7 @@ function inspector(): Inspector {
       clean(data, asRecord(choice?.["delta"]));
       return undefined;
     },
-    end: () =>
-      finished
-        ? undefined
-        : new ProviderError("network", "The answer was cut off before it was complete"),
+    end: () => (finished ? undefined : cutOff()),
   };
 }
 
