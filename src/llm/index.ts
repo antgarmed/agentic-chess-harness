@@ -2,7 +2,7 @@ export * from "./demo.ts";
 export * from "./chatgpt.ts";
 export * from "./google.ts";
 export * from "./mock.ts";
-export * from "./openai.ts";
+export * from "./openai-compatible.ts";
 export * from "./player.ts";
 export { chatToolResult, type Goal, GOALS, toolResult } from "./prompt.ts";
 export * from "./provider.ts";
