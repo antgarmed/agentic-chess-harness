@@ -1,6 +1,6 @@
 {
   "name": "agentic-chess-harness",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A harness for LLMs to play chess without a chess engine choosing their moves",
   "license": "Apache-2.0",
   "private": true,

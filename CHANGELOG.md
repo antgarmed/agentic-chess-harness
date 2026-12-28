@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.5.0...v0.6.0) (2026-12-28)
+
+
+### Features
+
+* let a model player teach or follow a custom goal ([#95](https://github.com/antgarmed/agentic-chess-harness/issues/95)) ([b129720](https://github.com/antgarmed/agentic-chess-harness/commit/b129720c010bcd1be9efd1c93270b399bba2b1a6))
+* **tui:** move pieces with the mouse ([#89](https://github.com/antgarmed/agentic-chess-harness/issues/89)) ([2004729](https://github.com/antgarmed/agentic-chess-harness/commit/200472984523550f4265ff09fab197592b363866))
+
+
+### Bug Fixes
+
+* **tui:** tell the rook from the queen on the big board ([#94](https://github.com/antgarmed/agentic-chess-harness/issues/94)) ([33adf44](https://github.com/antgarmed/agentic-chess-harness/commit/33adf440b51cf7cb9b30605ab62710247ac2d762))
+
 ## [0.5.0](https://github.com/antgarmed/agentic-chess-harness/compare/v0.4.0...v0.5.0) (2026-12-27)
 
 
