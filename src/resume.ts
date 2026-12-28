@@ -20,7 +20,7 @@ export function isMock({ model, provider }: SavedModel): boolean {
 export async function savedPlayer(
   entry: SavedModel,
   load: (name: string) => Promise<ProviderConfig>,
-): Promise<Omit<PlayerConfig, "name"> & { name?: string }> {
+): Promise<PlayerConfig> {
   const { name, type, preserveReasoning } = entry.provider ?? {};
   if (typeof name !== "string")
     throw new ConfigError("The game does not say which provider it used");
@@ -39,5 +39,6 @@ export async function savedPlayer(
     ...(entry.goal !== undefined && { goal: entry.goal }),
     ...(entry.customGoal !== undefined && { customGoal: entry.customGoal }),
     legalMovesOnRejection: entry.legalMovesOnRejection ?? false,
+    ...(entry.tools !== undefined && { tools: entry.tools }),
   };
 }

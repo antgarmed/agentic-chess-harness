@@ -1,5 +1,5 @@
 import type { Game } from "./game.ts";
-import type { Activity, Player, Turn } from "./player.ts";
+import type { Activity, Player, Query, Turn } from "./player.ts";
 import type { Color, GameSnapshot, MoveResult, PlayedMove, Rejected } from "./types.ts";
 
 /** The game plus what the match is doing. */
@@ -38,6 +38,8 @@ export type MatchEvent =
       /** What the player submitted, as it wrote it. Absent for a reply without a move. */
       input?: string;
     }
+  /** A player asked about the position. */
+  | ({ type: "query"; color: Color } & Query)
   /** A player reported what it is doing, even if it is the same as before. */
   | { type: "activity"; color: Color; activity: Activity }
   /** The user said something to the player of `color`. */
@@ -166,7 +168,11 @@ export function createMatch(
           return current.expired || closed || game.snapshot().status === "finished";
         },
         play: (move) => attempt(() => game.submitMove(move), move),
-        miss: (input) => attempt(() => game.miss(), input),
+        miss: (input, reason) => attempt(() => game.miss(reason), input),
+        queried(query) {
+          if (current.expired) return;
+          emit({ type: "query", color, ...query });
+        },
         report(activity) {
           if (current.expired) return;
           current.activity = activity;

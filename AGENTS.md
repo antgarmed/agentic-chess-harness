@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Instructions for coding agents working on Agentic Chess Harness. [README.md](README.md) describes
-the project. Its [Contributing](README.md#contributing) section holds the rules for language,
-documentation, commits and pull requests, and they apply to agents too. Read it first.
+the project. [CONTRIBUTING.md](CONTRIBUTING.md) holds the rules for language, documentation,
+commits and pull requests, and they apply to agents too. Read it first.
 
 ## Commands
 
@@ -44,7 +44,8 @@ Pragmatic SOLID. The core doesn't depend on the user interface or the model prov
   `chess.js`, and uses no Bun API. `tests/core/boundaries.test.ts` checks this.
 - `src/llm` holds the provider port, its adapters and the model player, `src/config` the settings
   file, `src/auth` the ChatGPT sign-in, `src/record` the game files, and `src/tui` the terminal
-  interface. `src/session.ts`, `src/account.ts` and `src/main.ts` wire them.
+  interface. The files directly in `src` wire them, and
+  `src/main.ts` only starts the program.
 - Dependencies point towards the core, never out of it. `auth` imports no other folder, `llm` only
   `core`, and `config`, `record` and `tui` only `core` and `llm`. `tests/core/boundaries.test.ts`
   checks this too, and a new folder needs its rule there.

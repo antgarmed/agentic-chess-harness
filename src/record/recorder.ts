@@ -174,6 +174,9 @@ export function createGameRecorder(options: RecorderOptions): GameRecorder {
             reason,
             ...(attemptsLeft !== undefined && { attemptsLeft }),
           });
+        } else if (event.type === "query") {
+          const { color, name, arguments: args, result } = event;
+          write({ type: "tool_call", color, name, arguments: args, result });
         } else if (event.type === "message") {
           write({ type: "chat", color: event.color, text: event.text });
         } else if (event.type === "comment") {

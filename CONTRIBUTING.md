@@ -1,8 +1,24 @@
 # Contributing
 
-The rules for language, documentation, commits and pull requests are in the
-[Contributing section of the README](README.md#contributing). This file covers issues and how pull
-requests link to them.
+Code, documentation, commit messages, issues and pull requests are written in English. The commands
+to build, test and check the code are in the [README](README.md#development).
+
+## Code documentation
+
+Everything exported, and its public methods and properties, has a [TSDoc](https://tsdoc.org) comment.
+`bun lint` fails when one is missing on a function, class, interface, type or method of a class or
+interface. It can't check constants or properties, so review those by hand.
+Write what the signature cannot say: the contract, the invariants, what throws, how cancellation
+behaves and why something is not done the obvious way. Don't repeat types or names, so no
+`{type}` annotations.
+
+## Commits
+
+Pull requests are squash merged, so the pull request title becomes the commit on `main`. The title
+must follow [Conventional Commits](https://www.conventionalcommits.org), and CI checks it. Keep each
+pull request small and about one thing.
+
+Don't include links to AI coding sessions in commits or pull requests. CI fails on Claude ones.
 
 ## Pull requests
 
@@ -10,7 +26,8 @@ Every pull request has an associated issue. Open the issue first if there is non
 `Closes #N` in the pull request description, so merging closes it. When one issue takes several pull
 requests, write `Part of #N` in all but the last one.
 
-The release pull requests that release-please opens are the only exception.
+The release pull requests that release-please opens and the updates that Dependabot opens are the only
+exceptions.
 
 ## Writing an issue
 
@@ -48,3 +65,29 @@ priority or status.
 
 There is one milestone for each minor version, such as `0.3.0`. An issue without a milestone is in
 the backlog.
+
+## Releases
+
+[release-please](https://github.com/googleapis/release-please) keeps a pull request open with the
+next version and `CHANGELOG.md`, both taken from the commit titles on `main`. Merging it publishes
+the release, with the executables, their checksums and the sources of the LGPL code they contain.
+
+A release is published as soon as the Linux and Windows executables are ready. The macOS ones are
+added to it later, by the `Release macOS` workflow, because their runners can be slow to start. If
+one is missing, that workflow opens an issue; run it again from the Actions tab with the tag of the
+release.
+
+While the version is `0.x`, `feat` and breaking changes raise the minor version and `fix` the patch.
+Mark a breaking change with `!` in the pull request title (`feat!: ...`): squash commits have no
+body to say it in.
+
+To try the archive of your platform locally, run `bun run build` and then `bun run package`.
+
+## Security scan
+
+CI scans dependencies and files with [Trivy](https://trivy.dev) on every pull request, on `main` and
+once a week, and fails on high or critical findings. To run the same scan locally:
+
+```sh
+trivy fs --scanners vuln,secret --severity HIGH,CRITICAL --include-dev-deps --exit-code 1 .
+```

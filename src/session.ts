@@ -11,6 +11,7 @@ import {
   type Goal,
   type ModelProvider,
   type PendingRetry,
+  type QueryTool,
   type RetryOptions,
   type TokenUsage,
   withRetries,
@@ -35,6 +36,8 @@ export interface ModelSettings {
   goal?: Goal;
   /** The sentence of the `custom` goal. */
   customGoal?: string;
+  /** The query tools of the model. None by default. */
+  tools?: readonly QueryTool[];
   /** What identifies the connection in saved games. Never credentials. */
   connection?: Readonly<Record<string, unknown>>;
 }
@@ -47,6 +50,8 @@ export interface SessionSettings {
   maxIllegalAttempts: number;
   /** Moves of each side after which a game between two models stops. */
   maxMoves?: number;
+  /** Queries a turn allows to a model with query tools. 10 by default. */
+  maxToolQueries?: number;
   /** Saves each game. Without it, games live in memory only. */
   record?: {
     /** Folder of the game files. */
@@ -73,6 +78,9 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
   const { models, record, maxIllegalAttempts, detailedRejections = true, retryClock } = settings;
   const { white, black } = models;
   const versus = white !== undefined && black !== undefined;
+  const { maxToolQueries = 10 } = settings;
+  const queries = (model: ModelSettings) =>
+    model.tools?.length ? { tools: model.tools, maxToolQueries } : {};
   const effort = (model: ModelSettings) =>
     model.reasoningEffort === undefined ? {} : { reasoningEffort: model.reasoningEffort };
   const describe = (model: ModelSettings | undefined): PlayerEntry =>
@@ -88,6 +96,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
           maxIllegalAttempts,
           detailedRejections,
           legalMovesOnRejection: model.legalMovesOnRejection ?? true,
+          ...queries(model),
         }
       : { type: "human" };
 
@@ -150,6 +159,7 @@ export function createSessionFactory(settings: SessionSettings): () => Session {
         ...effort(settings),
         detailedRejections,
         legalMovesOnRejection: settings.legalMovesOnRejection ?? true,
+        ...queries(settings),
         ...(settings.goal !== undefined && { goal: settings.goal }),
         ...(settings.customGoal !== undefined && { customGoal: settings.customGoal }),
         ...(versus && { audience: "spectators" }),
