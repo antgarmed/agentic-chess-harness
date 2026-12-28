@@ -115,6 +115,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
   /** What came of the last copy. It has a line of its own, so it hides no result or error. */
   let copy: string | undefined;
   const rejections: Record<Color, number> = { white: 0, black: 0 };
+  const queries: Record<Color, number> = { white: 0, black: 0 };
+  /** Queries of the turn going on. */
+  let asked = 0;
   /** When the model was last asked. */
   let askedAt = 0;
   /** Turns over while the answer of the model arrives, and stands still when it stalls. */
@@ -212,7 +215,9 @@ export function createGameView(session: Session, now: () => number = Date.now): 
         ? `, ${usage.inputTokens} tokens in, ${usage.outputTokens} out${part}`
         : "";
       const count = rejections[color];
-      return `${count} rejected ${count === 1 ? "attempt" : "attempts"}${tokens}`;
+      const made = queries[color];
+      const looked = made ? `, ${made} ${made === 1 ? "query" : "queries"}` : "";
+      return `${count} rejected ${count === 1 ? "attempt" : "attempts"}${looked}${tokens}`;
     };
     const models = !rival
       ? [`White: ${figures("white")}`, `Black: ${figures("black")}`]
@@ -251,7 +256,8 @@ export function createGameView(session: Session, now: () => number = Date.now): 
         tries > 0 && attemptsLeft !== undefined
           ? ` (attempt ${tries + 1} of ${tries + attemptsLeft})`
           : "";
-      const waiting = paused ? " (pausing after this turn)" : "";
+      const looked = asked ? ` · ${asked} ${asked === 1 ? "query" : "queries"}` : "";
+      const waiting = `${looked}${paused ? " (pausing after this turn)" : ""}`;
       if (!activity) return `${side} is thinking…${attempt}${waiting}`;
       const seconds = `${Math.floor((now() - askedAt) / 1000)} s`;
       return activity === "waiting"
@@ -293,12 +299,17 @@ export function createGameView(session: Session, now: () => number = Date.now): 
       const at = ply ?? session.match.snapshot().game.history.length;
       const called = event.color !== user;
       transcript.move(event.color, event.move, at, called);
+      asked = 0;
       // The model's move leaves the user's piece picked, unless it takes it.
       if (event.color === user || (selected !== undefined && !owns(selected))) unpick();
       else promoting = undefined;
       // What was said about the previous position no longer applies.
       notice = undefined;
       copy = undefined;
+    } else if (event.type === "query") {
+      queries[event.color] += 1;
+      asked += 1;
+      transcript.queried(event.color, event.name, event.arguments, event.result);
     } else if (event.type === "message") {
       transcript.said(event.text);
     } else if (event.type === "reply_error") {

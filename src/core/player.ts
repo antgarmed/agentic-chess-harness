@@ -3,6 +3,16 @@ import type { GameSnapshot, MoveResult } from "./types.ts";
 /** How far a player is with what it was asked: nothing back yet, or an answer on its way. */
 export type Activity = "waiting" | "thinking";
 
+/** A question about the position that did not move anything. */
+export interface Query {
+  /** What was asked, such as `get_attackers`. */
+  readonly name: string;
+  /** Its arguments, as the player wrote them. */
+  readonly arguments: string;
+  /** The answer it got. */
+  readonly result: string;
+}
+
 /** Handle for one turn, owned by the match. It stops working once the turn expires. */
 export interface Turn {
   /** The game now, not as it was when the turn started. */
@@ -13,8 +23,13 @@ export interface Turn {
   readonly over: boolean;
   /** Submits a move. Only one can be accepted; later calls return `turn_over`. */
   play(move: string): MoveResult;
-  /** Reports a reply without a move. `input` is what was sent instead, if anything, to show it. */
-  miss(input?: string): MoveResult;
+  /**
+   * Reports a reply without a move, or a query over the limit. `input` is what was sent instead, if
+   * anything, to show it.
+   */
+  miss(input?: string, reason?: "no_move" | "query_limit"): MoveResult;
+  /** Tells what the player asked about the position and what it got. Never changes the game. */
+  queried(query: Query): void;
   /**
    * Tells the user what the player is doing. Reporting the same again is a sign that it is still
    * at it. Never changes the game, and players that answer at once need not call it.

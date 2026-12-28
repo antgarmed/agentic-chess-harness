@@ -1,5 +1,5 @@
 import type { Color, PlayedMove, Rejected } from "../core/index.ts";
-import { attemptText } from "./format.ts";
+import { attemptText, queryText } from "./format.ts";
 import type { Line } from "./text.ts";
 
 interface Turn {
@@ -29,6 +29,8 @@ export interface Transcript {
   move(color: Color, move: PlayedMove, ply: number, called: boolean): void;
   /** A refused attempt of a model, with what it sent and whether it got the legal moves. */
   rejected(color: Color, rejection: Rejected, input?: string, listed?: boolean): void;
+  /** A question of a model about the position, and what it was answered. */
+  queried(color: Color, name: string, args: string, result: string): void;
   /** What the user said to the model. */
   said(text: string): void;
   /**
@@ -97,6 +99,13 @@ export function createTranscript(name: (color: Color) => string): Transcript {
       turnOf(color).lines.push([
         { text: `  ⎿ ${call === undefined ? "" : `${call} `}`, tone: "dim" },
         { text: `✗ ${reason}`, tone: "bad" },
+      ]);
+    },
+    queried(color, name, args, result) {
+      const { call, answer, failed } = queryText(name, args, result);
+      turnOf(color).lines.push([
+        { text: `  ⎿ ${call} → `, tone: "dim" },
+        { text: answer, tone: failed ? "bad" : "dim" },
       ]);
     },
     said(text) {

@@ -39,6 +39,12 @@ test("keeps a custom goal", async () => {
   expect(player).toMatchObject({ goal: "custom", customGoal: "Attack the king." });
 });
 
+test("keeps the query tools of the game", async () => {
+  const saved = { ...entry, tools: ["get_attackers" as const] };
+  const player = await savedPlayer(saved, () => Promise.resolve(now));
+  expect(player.tools).toEqual(["get_attackers"]);
+});
+
 test("refuses a provider that changed its type", async () => {
   const google: ProviderConfig = { ...now, type: "google" };
   await expect(savedPlayer(entry, () => Promise.resolve(google))).rejects.toThrow(

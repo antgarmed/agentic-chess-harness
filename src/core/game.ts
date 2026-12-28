@@ -28,8 +28,10 @@ export interface Game {
    * On a finished game it returns `turn_over` and counts nothing.
    */
   submitMove(move: string): MoveResult;
-  /** Records a reply without a move, which counts as a rejected attempt. */
-  miss(): Rejected;
+  /**
+   * Records a reply without a move, or a query over the limit of a turn, as a rejected attempt.
+   */
+  miss(reason?: "no_move" | "query_limit"): Rejected;
   /** Ends the game in favor of the opponent. Ignored if the game is already finished. */
   resign(color: Color): void;
   /** The current state, detached from the game. */
@@ -101,7 +103,7 @@ export function createGame(options: GameOptions = {}): Game {
       return { status: "accepted", ...played };
     },
 
-    miss: () => reject("no_move"),
+    miss: (reason = "no_move") => reject(reason),
 
     resign(color) {
       outcome ??= { kind: "resignation", winner: opponentOf(color) };
@@ -122,14 +124,16 @@ export function createGame(options: GameOptions = {}): Game {
 
 /**
  * Every legal move of a position in SAN, in alphabetical order and without the check and mate marks,
- * so that neither the order nor the spelling says which is better.
+ * so that neither the order nor the spelling says which is better. With `from`, only those of the
+ * piece on that square.
  *
  * @throws {@link Error} If `fen` is not a valid position.
  */
-export function legalMoves(fen: string): string[] {
+export function legalMoves(fen: string, from?: string): string[] {
   return new Chess(fen)
-    .moves()
-    .map((san) => san.replace(/[+#]$/, ""))
+    .moves({ verbose: true })
+    .filter((move) => from === undefined || move.from === from)
+    .map(({ san }) => san.replace(/[+#]$/, ""))
     .sort();
 }
 

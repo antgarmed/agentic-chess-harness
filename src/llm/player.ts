@@ -17,6 +17,7 @@ import {
   toolResult,
   turnMessage,
 } from "./prompt.ts";
+import { isQueryTool, QUERY_DEFINITIONS, QUERY_TOOLS, type QueryTool, runQuery } from "./tools.ts";
 import type { Message, ModelProvider, ToolCall } from "./provider.ts";
 
 /** What a model player plays with. */
@@ -35,6 +36,13 @@ export interface LlmPlayerOptions {
   goal?: Goal;
   /** The sentence of the `custom` goal. */
   customGoal?: string;
+  /** The query tools of the model. None by default. */
+  tools?: readonly QueryTool[];
+  /**
+   * Queries a turn allows; each one over it counts as an attempt. The model is not told. 10 by
+   * default.
+   */
+  maxToolQueries?: number;
   /** Who the model is told that reads its comments. Its opponent by default. */
   audience?: Audience;
   /** The conversation of a game that is resumed, with a result for each tool call. */
@@ -60,6 +68,10 @@ const MAX_REPLY_REQUESTS = 3;
 export function createLlmPlayer(options: LlmPlayerOptions): Player {
   const { provider, model, reasoningEffort, detailedRejections = true, audience, goal } = options;
   const { legalMovesOnRejection = true, history, customGoal } = options;
+  const { maxToolQueries = 10 } = options;
+  // In a set order, so that the same settings make the same requests.
+  const queries = QUERY_TOOLS.filter((tool) => options.tools?.includes(tool));
+  const tools = [PLAY_MOVE, ...queries.map((tool) => QUERY_DEFINITIONS[tool])];
   const messages: Message[] = [...(history?.messages ?? [])];
   /** History length of the last announced turn, so that a retry does not announce it again. */
   let announced = history?.announced;
@@ -91,7 +103,8 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
 
   function open(color: Color): void {
     if (messages.length === 0) {
-      messages.push({ role: "system", content: systemPrompt(color, audience, goal, customGoal) });
+      const content = systemPrompt(color, audience, goal, customGoal, queries.length > 0);
+      messages.push({ role: "system", content });
     }
   }
 
@@ -114,13 +127,30 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
           ...(reasoningEffort !== undefined && { reasoningEffort }),
           messages,
           turnStart,
-          tools: [PLAY_MOVE],
+          tools,
         },
         signal,
         () => turn.report("thinking"),
       );
       signal.throwIfAborted();
       if (reply.text) turn.comment(reply.text);
+      // Counted in the conversation, so that a retry or a resumed game does not start again.
+      let asked = messages
+        .slice(turnStart)
+        .flatMap((message) => (message.role === "assistant" ? message.toolCalls : []))
+        .filter((call) => queries.some((tool) => tool === call.name)).length;
+      const answer = (call: ToolCall): Message => {
+        if (isQueryTool(call.name) && queries.includes(call.name) && !turn.moved && !turn.over) {
+          asked += 1;
+          if (asked <= maxToolQueries) {
+            const result = runQuery(call.name, call.arguments, turn.snapshot.fen);
+            turn.queried({ name: call.name, arguments: call.arguments, result });
+            return { role: "tool", toolCallId: call.id, content: result };
+          }
+          return refuse(call, turn, "query_limit", detailedRejections, legalMovesOnRejection);
+        }
+        return run(call, turn, detailedRejections, legalMovesOnRejection);
+      };
       // Appended together, so the conversation never holds a call without its result.
       messages.push(
         {
@@ -129,9 +159,7 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
           toolCalls: reply.toolCalls,
           ...(reply.providerData !== undefined && { providerData: reply.providerData }),
         },
-        ...reply.toolCalls.map((call) =>
-          run(call, turn, detailedRejections, legalMovesOnRejection),
-        ),
+        ...reply.toolCalls.map(answer),
       );
 
       if (reply.toolCalls.length === 0) {
@@ -172,7 +200,7 @@ export function createLlmPlayer(options: LlmPlayerOptions): Player {
           messages,
           turnStart: from,
           // The same as in a turn, so that the start of the conversation does not change.
-          tools: [PLAY_MOVE],
+          tools,
         },
         signal,
       );
@@ -208,7 +236,20 @@ function isOfType(message: Message, type: string): boolean {
   );
 }
 
-/** Runs one call. Calls that cannot be read count as an attempt, like an illegal move. */
+/** Turns down a query over the limit, which counts as an attempt. */
+function refuse(
+  call: ToolCall,
+  turn: Turn,
+  reason: "query_limit",
+  detailed: boolean,
+  listMoves: boolean,
+): Message {
+  const result = turn.miss(`${call.name} ${call.arguments}`, reason);
+  const content = toolResult(result, turn.snapshot, detailed ? {} : undefined, listMoves);
+  return { role: "tool", toolCallId: call.id, content };
+}
+
+/** Runs one call that is not an answered query. Calls that cannot be read count as an attempt, like an illegal move. */
 function run(call: ToolCall, turn: Turn, detailed: boolean, listMoves: boolean): Message {
   const move = call.name === PLAY_MOVE.name ? readMove(call.arguments) : undefined;
   let result: MoveResult | { status: "rejected"; reason: string; attemptsLeft?: number };

@@ -51,7 +51,7 @@ the server reports them. The reasoning tokens are shown apart, as a part of the 
 
 ### The screen
 
-The transcript tells the game turn by turn, with each `play_move` call. What the screen adds depends
+The transcript tells the game turn by turn, with each `play_move` call and each [query](#query-tools). What the screen adds depends
 on the size of the terminal:
 
 | Terminal       | Against a model                                | Watching two models                                 |
@@ -174,6 +174,34 @@ The model loses the game after `max_illegal_move_attempts_per_turn` rejected att
 You have no limit. Technical errors (network, rate limits, credentials) never count: they pause
 the game.
 
+### Query tools
+
+Besides `play_move`, a model can be given tools to ask about the position before it moves. They are
+off by default:
+
+| Tool              | What the model gets                                                            |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `get_legal_moves` | The legal moves, or those of the piece on a `square`                           |
+| `get_attackers`   | The pieces of both colors that attack a `square`, pinned ones marked           |
+| `simulate_moves`  | The position after a line of up to 10 `moves`, and whether it is check or over |
+
+They only apply the rules: nothing is evaluated or ranked, and the real game does not change.
+Turn them on with a list:
+
+```toml
+[game]
+tools = ["get_legal_moves", "get_attackers", "simulate_moves"]
+
+[game.rules]
+# Queries a turn allows, 10 by default.
+max_tool_queries_per_turn = 10
+```
+
+A `tools` list in `[defaults]` or in a player replaces the one of `[game]`, and `tools = []` turns
+them off for it, so that the same model can play with and without them. The model is not told how
+many queries it has: each one over the limit is refused and counts as an illegal attempt. Every query
+is another request to the model, and its answer stays in the conversation.
+
 ## Players
 
 Name the players in the configuration:
@@ -257,7 +285,7 @@ The lines about requests, answers and errors of a model carry its `color`, and a
 saved with its name.
 
 Each line has a `type` and a `time`: `game_started` (with the format version, `v`), `model_request`
-(only the messages that are new), `model_response`, `model_error`, `move_played`, `move_rejected`,
+(only the messages that are new), `model_response`, `model_error`, `move_played`, `move_rejected`, `tool_call`,
 `chat` (what you wrote to a model), `comment`, `game_resumed` and `game_finished`. A file without `game_finished` is a game that was left unfinished.
 
 If a file can't be written, the game goes on and the screen says so.
@@ -277,7 +305,6 @@ While a game is open, a `.lock` file beside it keeps a second `ach` from resumin
 
 - Sides and players are chosen at start; restart to change them.
 - There is no PGN export to a file yet.
-- The model has one tool, `play_move`. It cannot query the board yet.
 - The whole conversation is sent on every request, so local servers need a context large enough
   for a full game (Ollama's default may be too small).
 - Threefold repetition and the fifty-move rule end the game at once, without a claim.

@@ -39,5 +39,6 @@ export async function savedPlayer(
     ...(entry.goal !== undefined && { goal: entry.goal }),
     ...(entry.customGoal !== undefined && { customGoal: entry.customGoal }),
     legalMovesOnRejection: entry.legalMovesOnRejection ?? false,
+    ...(entry.tools !== undefined && { tools: entry.tools }),
   };
 }

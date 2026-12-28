@@ -7,6 +7,7 @@ export * from "./player.ts";
 export { chatToolResult, type Goal, GOALS, toolResult } from "./prompt.ts";
 export * from "./provider.ts";
 export * from "./retry.ts";
+export { isQueryTool, QUERY_TOOLS, type QueryTool, runQuery } from "./tools.ts";
 export * from "./usage.ts";
 export type { ConnectionOptions } from "./sdk.ts";
 export type { Fetch } from "./transport.ts";

@@ -55,6 +55,7 @@ describe("parse", () => {
       maxIllegalAttempts: 3,
       detailedRejections: true,
       maxMoves: 150,
+      maxToolQueries: 10,
     });
   });
 
@@ -350,5 +351,35 @@ model = "glm-model"
   test("reserves human for the user", () => {
     const own = `${text}[players.human]\nprovider = "p"\nmodel = "m"\n`;
     expect(() => parseConfig(own)).toThrow('"human"');
+  });
+});
+
+describe("tools", () => {
+  const player = `[players.a]\nprovider = "p"\nmodel = "m"\n`;
+
+  test("are off by default", () => {
+    expect(rival(base).tools).toBeUndefined();
+  });
+
+  test("are turned on for every model, in a set order and without repeats", () => {
+    const text = `${base}[game]\ntools = ["simulate_moves", "get_legal_moves", "simulate_moves"]`;
+    expect(rival(text).tools).toEqual(["get_legal_moves", "simulate_moves"]);
+  });
+
+  test("of [defaults] or a player replace the global list, also to turn them off", () => {
+    const global = `[game]\ntools = ["get_legal_moves"]\n[game.rules]\nmax_tool_queries_per_turn = 2\n`;
+    const { white, black } = parseConfig(
+      `${base}${player}tools = []\n[players.b]\nprovider = "p"\nmodel = "m"\ntools = ["get_attackers"]\n${global}`,
+      { white: "a", black: "b" },
+    ).players;
+    expect(white?.tools).toBeUndefined();
+    expect(black?.tools).toEqual(["get_attackers"]);
+    const own = base.replace('model = "m"', 'model = "m"\ntools = ["get_attackers"]');
+    expect(rival(`${own}${global}`).tools).toEqual(["get_attackers"]);
+    expect(parseConfig(`${base}${global}`).maxToolQueries).toBe(2);
+  });
+
+  test.each(['["get_evaluation"]', '"get_legal_moves"', "true"])("cannot be %s", (value) => {
+    expect(() => parseConfig(`${base}[game]\ntools = ${value}`)).toThrow('"tools" must be a list');
   });
 });
